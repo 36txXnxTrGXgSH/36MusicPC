@@ -1,0 +1,11 @@
+(
+    name: "Noyau",
+    description: "Un métal vivant qui se hérisse avec les aigus",
+    family: Deep,
+    crossfade: 1.4,
+    glow: 0.25,
+    when: Some(Any([Every([Bright(0.5), Section(Full)]), Every([Minor, Section(Rise)])])),
+    layers: [
+        (animation: "objet", variant: 0),
+    ],
+)

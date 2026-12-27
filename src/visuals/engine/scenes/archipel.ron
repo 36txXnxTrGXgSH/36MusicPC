@@ -1,0 +1,11 @@
+(
+    name: "Archipel",
+    description: "Une mer portée par les graves, entre des îles",
+    family: Deep,
+    crossfade: 2.2,
+    glow: 0.15,
+    when: Some(Any([Every([Section(Calm)]), Every([Section(Release), Not(Bright(0.5))])])),
+    layers: [
+        (animation: "monde", variant: 1, attack: 0.05, release: 0.5),
+    ],
+)

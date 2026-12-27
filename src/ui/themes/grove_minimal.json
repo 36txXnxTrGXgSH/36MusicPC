@@ -1,0 +1,18 @@
+{
+  "name": "Grove Minimal",
+  "dark": true,
+  "background": "#1F1F1F",
+  "surface": "#2B2B2B",
+  "sidebar": "#181818",
+  "text": "#F3F3F3",
+  "text_dim": "#A8A8A8",
+  "primary": "#B4A0FF",
+  "secondary": "#5CC8C2",
+  "accent": "#C3B4FF",
+  "wheel": "#333333",
+  "wheel_text": "#F3F3F3",
+  "radius": 2,
+  "controls": "flat",
+  "font": "sans",
+  "font_size": 14
+}

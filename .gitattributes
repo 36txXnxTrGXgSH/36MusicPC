@@ -1,0 +1,18 @@
+* text=auto
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.wxs text eol=crlf
+*.wgsl text eol=lf
+*.png binary
+*.jpg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.mp3 binary
+*.mp2 binary
+*.m4a binary
+*.aac binary
+*.ogg binary
+*.opus binary
+*.wma binary
+*.flac binary

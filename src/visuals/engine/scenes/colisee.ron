@@ -1,0 +1,11 @@
+(
+    name: "Colisée",
+    description: "Des gradins de blocs qui répondent en vague",
+    family: Deep,
+    crossfade: 1.2,
+    glow: 0.2,
+    when: Some(Any([Every([Bpm(118.0, 180.0), Section(Full)]), Every([Section(Rise), Bright(0.45)])])),
+    layers: [
+        (animation: "grille", variant: 2),
+    ],
+)

@@ -1,0 +1,11 @@
+(
+    name: "Courants",
+    description: "Une matière fluide que la mélodie entraîne",
+    family: Deep,
+    crossfade: 2.0,
+    glow: 0.25,
+    when: Some(Any([Every([Dominant(Mid), Section(Rise)]), Every([Bpm(80.0, 130.0), Dominant(Mid)])])),
+    layers: [
+        (animation: "nuee", variant: 3, attack: 0.02, release: 0.35),
+    ],
+)

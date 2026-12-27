@@ -1,0 +1,13 @@
+(
+    name: "Plongée",
+    description: "Un tunnel que les basses font respirer",
+    family: Flat,
+    crossfade: 1.0,
+    glow: 0.3,
+    when: Some(Any([Section(Full), Section(Rise), Bpm(120.0, 200.0)])),
+    layers: [
+        (animation: "tunnel", variant: 2, listens: All),
+        (animation: "ondes", variant: 3, blend: Screen, opacity: 0.7, listens: Mid),
+        (animation: "ondes", variant: 0, blend: React, opacity: 0.35, listens: Low, attack: 0.02, release: 0.3),
+    ],
+)

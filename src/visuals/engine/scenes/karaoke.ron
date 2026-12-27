@@ -1,0 +1,12 @@
+(
+    name: "Karaoké",
+    description: "Les paroles devant un ciel qui danse",
+    family: Words,
+    crossfade: 1.5,
+    glow: 0.1,
+    when: Some(Not(Always)),
+    layers: [
+        (animation: "ambiance", variant: 1, listens: Low, attack: 0.1, release: 1.0, intensity: 0.6),
+        (animation: "paroles", blend: Alpha),
+    ],
+)

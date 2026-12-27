@@ -1,0 +1,18 @@
+{
+  "name": "36Music Classic White",
+  "dark": false,
+  "background": "#F5F5F7",
+  "surface": "#FFFFFF",
+  "sidebar": "#E9EAEE",
+  "text": "#1D1D1F",
+  "text_dim": "#5C5F66",
+  "primary": "#0A6CDB",
+  "secondary": "#D9480F",
+  "accent": "#0A5FC2",
+  "wheel": "#FFFFFF",
+  "wheel_text": "#55585F",
+  "radius": 8,
+  "controls": "rounded",
+  "font": "sans",
+  "font_size": 14
+}

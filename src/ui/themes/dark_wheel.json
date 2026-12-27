@@ -1,0 +1,18 @@
+{
+  "name": "36Music Dark Wheel",
+  "dark": true,
+  "background": "#171E1F",
+  "surface": "#212A2B",
+  "sidebar": "#131919",
+  "text": "#E3ECEC",
+  "text_dim": "#98A8A9",
+  "primary": "#64BFE0",
+  "secondary": "#E0A458",
+  "accent": "#64BFE0",
+  "wheel": "#2B3B40",
+  "wheel_text": "#D5E4E6",
+  "radius": 10,
+  "controls": "rounded",
+  "font": "sans",
+  "font_size": 14
+}

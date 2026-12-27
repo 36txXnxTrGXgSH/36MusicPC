@@ -1,0 +1,13 @@
+(
+    name: "Kaléidoscope",
+    description: "Des formes en étoile qui se plient au rythme",
+    family: Flat,
+    crossfade: 1.2,
+    glow: 0.3,
+    when: Some(Any([Bright(0.5), Section(Full), Bpm(125.0, 200.0)])),
+    layers: [
+        (animation: "fractales", variant: 0, mirror: Star),
+        (animation: "elements", variant: 3, blend: Screen, opacity: 0.45, listens: Mid, mirror: Star),
+        (animation: "spectre", variant: 4, blend: React, opacity: 0.25, listens: Low),
+    ],
+)

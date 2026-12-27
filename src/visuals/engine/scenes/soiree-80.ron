@@ -1,0 +1,12 @@
+(
+    name: "Soirée 80",
+    description: "Soleil rayé, grille et faisceaux de lumière",
+    family: Eras,
+    crossfade: 1.2,
+    glow: 0.45,
+    when: Some(Any([Every([Bpm(95.0, 135.0), Section(Full)]), Every([Section(Rise), Bright(0.4)])])),
+    layers: [
+        (animation: "annees-80", variant: 0, listens: Low, colors: Some(((255, 60, 170), (40, 215, 255), (16, 6, 38)))),
+        (animation: "annees-80", variant: 3, blend: Screen, opacity: 0.5, listens: High, colors: Some(((255, 60, 170), (40, 215, 255), (0, 0, 0)))),
+    ],
+)

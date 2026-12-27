@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Installateur MSI de 36MusicPC (WiX 3), construit par empaqueter.ps1.
+  Installation par utilisateur, sans droits administrateur. Les donnees restent dans
+  %LOCALAPPDATA%\36MusicPC et ne sont jamais supprimees.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="36MusicPC" Language="1036" Codepage="1252" Version="$(var.Version)"
+           Manufacturer="36MusicPC" UpgradeCode="8C2B7E41-93D5-4A0E-B6F7-36C0A5E1D901">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
+             Languages="1036" SummaryCodepage="1252" Description="36MusicPC - lecteur de musique" />
+    <MajorUpgrade DowngradeErrorMessage="Une version plus recente de 36MusicPC est deja installee." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="AppIcon.ico" SourceFile="assets\icone.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="36MusicPC" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="App" Guid="2E6F0B7D-51C8-4B39-9A4D-36B1D7F2C102">
+        <File Id="Exe" Source="$(var.Source)\36musicpc.exe" />
+        <File Id="Lisezmoi" Source="$(var.Source)\LISEZ-MOI.md" />
+        <File Id="Licence" Source="$(var.Source)\LICENSE" />
+        <File Id="Tierces" Source="$(var.Source)\LICENCES-TIERCES.txt" />
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC" Name="installe" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+        <RemoveFolder Id="RmInstall" On="uninstall" />
+        <RemoveFolder Id="RmPrograms" Directory="ProgramsDir" On="uninstall" />
+      </Component>
+    </DirectoryRef>
+    <!-- Memes valeurs que src\ui\assoc.rs. Windows laisse l'utilisateur choisir le lecteur par defaut. -->
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="Audio" Guid="5D0A6C92-18EF-4B73-A2C4-36E7B1F94D04">
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC" Name="audio" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\36MusicPC.Audio" Type="string" Value="Fichier audio" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\36MusicPC.Audio\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]36musicpc.exe&quot;,0" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\36MusicPC.Audio\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]36musicpc.exe&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC\Capabilities" Name="ApplicationName" Type="string" Value="36MusicPC" />
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC\Capabilities" Name="ApplicationDescription" Type="string" Value="Lecteur et gestionnaire de musique" />
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC\Capabilities" Name="ApplicationIcon" Type="string" Value="&quot;[INSTALLDIR]36musicpc.exe&quot;,0" />
+        <RegistryValue Root="HKCU" Key="Software\RegisteredApplications" Name="36MusicPC" Type="string" Value="Software\36MusicPC\Capabilities" />
+        <?foreach x in mp3;flac;m4a;m4b;aac;alac;wav;wave;aif;aiff;aifc;ogg;oga;opus;wma;ape;dsf;dff;mid;midi;caf;mp2;mp1?>
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC\Capabilities\FileAssociations" Name=".$(var.x)" Type="string" Value="36MusicPC.Audio" />
+        <RegistryValue Root="HKCU" Key="Software\Classes\.$(var.x)\OpenWithProgids" Name="36MusicPC.Audio" Type="string" Value="" />
+        <?endforeach?>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="Shortcut" Guid="B1A94C3E-7D26-4F58-8E0B-36D2C8A3F203">
+        <Shortcut Id="StartMenu" Name="36MusicPC" Description="Lecteur de musique" Target="[INSTALLDIR]36musicpc.exe" WorkingDirectory="INSTALLDIR" />
+        <RegistryValue Root="HKCU" Key="Software\36MusicPC" Name="raccourci" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <Feature Id="Main" Title="36MusicPC" Level="1">
+      <ComponentRef Id="App" />
+      <ComponentRef Id="Audio" />
+      <ComponentRef Id="Shortcut" />
+    </Feature>
+  </Product>
+</Wix>

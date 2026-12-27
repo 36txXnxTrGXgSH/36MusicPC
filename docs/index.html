@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>36MusicPC — lecteur de musique, animations et jeux musicaux pour Windows</title>
+<meta name="description" content="36MusicPC : lecteur et gestionnaire de musique pour Windows, animations 2D et 3D qui suivent le son, jeux créés à partir de vos morceaux, extraits sans perte, table de mixage. Léger, en français, sans aucune connexion internet.">
+<meta property="og:title" content="36MusicPC — votre musique, à regarder et à jouer">
+<meta property="og:description" content="Lecteur de musique pour Windows : animations qui suivent le son, jeux musicaux, extraits sans perte. En français, sans internet.">
+<meta property="og:image" content="https://36txxnxtrgxgsh.github.io/36MusicPC/images/01-accueil.png">
+<style>
+  :root {
+    --fond: #0d0f16;
+    --fond-2: #12151f;
+    --carte: #191d2a;
+    --trait: #2a3044;
+    --texte: #eaf0f4;
+    --texte-2: #a3b0bc;
+    --accent: #64bfe0;
+    --accent-2: #ff5fb0;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--fond);
+    color: var(--texte);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  }
+  a { color: var(--accent); }
+  .page { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+  /* ---- en-tête */
+  header.hero {
+    background:
+      radial-gradient(900px 500px at 80% 0%, rgba(100, 191, 224, .18), transparent 70%),
+      radial-gradient(700px 420px at 0% 100%, rgba(255, 95, 176, .16), transparent 70%),
+      var(--fond);
+    border-bottom: 1px solid var(--trait);
+  }
+  .hero .page { padding-top: 72px; padding-bottom: 56px; }
+  .marque { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  h1 { font-size: clamp(34px, 5vw, 56px); line-height: 1.08; margin: 12px 0 18px; letter-spacing: -.02em; max-width: 16em; }
+  .accroche { font-size: 20px; color: var(--texte-2); max-width: 40em; margin: 0 0 28px; }
+  .boutons { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+  .bouton {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 13px 22px; border-radius: 999px;
+    font-weight: 650; text-decoration: none; font-size: 16px;
+  }
+  .bouton.plein { background: var(--accent); color: #04202c; }
+  .bouton.plein:hover { background: #8ed6f0; }
+  .bouton.contour { border: 1px solid var(--trait); color: var(--texte); }
+  .bouton.contour:hover { border-color: var(--accent); }
+  .pastilles { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 40px; list-style: none; }
+  .pastilles li {
+    font-size: 14px; color: var(--texte-2);
+    border: 1px solid var(--trait); border-radius: 999px; padding: 5px 12px;
+  }
+  .ecran {
+    display: block; width: 100%; height: auto;
+    border-radius: 14px; border: 1px solid var(--trait);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .55);
+    background: var(--fond-2);
+  }
+
+  /* ---- sections */
+  section { padding: 72px 0; border-bottom: 1px solid var(--trait); }
+  section:nth-of-type(even) { background: var(--fond-2); }
+  .duo { display: grid; grid-template-columns: 1.15fr .85fr; gap: 44px; align-items: center; }
+  .duo.inverse > :first-child { order: 2; }
+  h2 { font-size: clamp(26px, 3.2vw, 36px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -.01em; }
+  .chapeau { color: var(--texte-2); font-size: 18px; margin: 0 0 18px; }
+  ul.points { margin: 0; padding-left: 1.1em; }
+  ul.points li { margin: 6px 0; }
+  ul.points li::marker { color: var(--accent); }
+  kbd {
+    font: 13px/1 ui-monospace, Consolas, monospace;
+    padding: 3px 7px; border-radius: 6px;
+    border: 1px solid var(--trait); border-bottom-width: 2px; background: var(--carte); color: var(--texte);
+  }
+  .cartes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 28px; }
+  .carte { background: var(--carte); border: 1px solid var(--trait); border-radius: 14px; padding: 20px 22px; }
+  .carte h3 { margin: 0 0 8px; font-size: 18px; }
+  .carte p { margin: 0; color: var(--texte-2); font-size: 16px; }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 16px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--trait); vertical-align: top; }
+  th { color: var(--texte-2); font-weight: 600; }
+  td:first-child { white-space: nowrap; }
+
+  .note {
+    border-left: 3px solid var(--accent); background: var(--carte);
+    padding: 14px 18px; border-radius: 0 10px 10px 0; color: var(--texte-2); margin-top: 22px;
+  }
+
+  figure { margin: 0; }
+  figcaption { color: var(--texte-2); font-size: 15px; margin-top: 10px; }
+  .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 28px; }
+  .large { margin-top: 28px; }
+
+  footer { padding: 40px 0 60px; color: var(--texte-2); font-size: 15px; }
+
+  @media (max-width: 860px) {
+    .page { padding: 0 16px; }
+    .duo, .cartes, .grille { grid-template-columns: 1fr; }
+    .duo.inverse > :first-child { order: 0; }
+    section { padding: 52px 0; }
+    td:first-child { white-space: normal; }
+    table { font-size: 15px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="page">
+    <div class="marque">36MusicPC</div>
+    <h1>Votre musique, à écouter, à regarder et à jouer</h1>
+    <p class="accroche">Un lecteur et gestionnaire de musique pour Windows. Des animations qui suivent vraiment le morceau,
+      des jeux dont le parcours en est tiré, et tout ce qu'il faut pour ranger une grande bibliothèque.
+      Léger, en français, et sans jamais se connecter à internet.</p>
+    <div class="boutons">
+      <a class="bouton plein" href="https://github.com/36txXnxTrGXgSH/36MusicPC/releases/latest">Télécharger pour Windows</a>
+      <a class="bouton contour" href="https://github.com/36txXnxTrGXgSH/36MusicPC">Voir le code source</a>
+    </div>
+    <ul class="pastilles">
+      <li>MP3 · FLAC · ALAC · Opus · AAC · WMA · APE · DSD…</li>
+      <li>31 animations, 113 variantes</li>
+      <li>3 jeux musicaux</li>
+      <li>Aucune connexion internet</li>
+      <li>Installation sans droits administrateur</li>
+      <li>Version portable</li>
+      <li>En français</li>
+    </ul>
+    <img class="ecran" src="images/01-accueil.png" width="1600" height="900"
+         alt="La fenêtre de 36MusicPC : la grille des albums, et une animation des années 80 dans le panneau de droite">
+  </div>
+</header>
+
+<main>
+
+<section id="regarder">
+  <div class="page">
+    <h2>Des animations qui connaissent le morceau</h2>
+    <p class="chapeau">Chaque titre est étudié en une fraction de seconde : tempo, sections, tonalité. L'image prépare le refrain avant qu'il arrive.</p>
+    <img class="ecran" src="images/02-animations.jpg" width="1600" height="904" loading="lazy"
+         alt="Douze animations : monde en 3D, sculpture, années 80, spirale des années 70, trou noir, ville néon, spectre, platine, feu, orgue…">
+    <div class="cartes">
+      <div class="carte"><h3>Rangées par familles</h3><p>Classiques, 2D, 3D, époques, jeu vidéo, images et textes. Chacune a ses variantes et ses couleurs.</p></div>
+      <div class="carte"><h3>« Selon la musique »</h3><p>29 scènes mélangent plusieurs animations. L'application choisit d'après le tempo et l'énergie, et change sur un temps fort.</p></div>
+      <div class="carte"><h3>Table visuelle</h3><p>Opacité, mélange et bande de son écoutée, couche par couche. Une image ou un film de la vue s'enregistre d'un raccourci.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="plateforme">
+  <div class="page duo">
+    <img class="ecran" src="images/03-plateforme.jpg" width="1600" height="900" loading="lazy"
+         alt="Un petit héros en gros pixels court dans une prairie, saute sur les obstacles et ramasse des notes">
+    <div>
+      <h2>Un petit héros qui court en rythme</h2>
+      <p class="chapeau">« Plateforme » dessine un niveau à partir du morceau, et chaque saut retombe sur un temps.</p>
+      <ul class="points">
+        <li><strong>Huit décors</strong> : prairie, souterrain, neige, forêt la nuit, désert, château, ciel et plage.</li>
+        <li><strong>« Voyage »</strong> en change à chaque partie du morceau.</li>
+        <li>Au refrain, le héros devient invincible.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="jouer">
+  <div class="page">
+    <h2>Jouez vos morceaux</h2>
+    <p class="chapeau">Trois jeux dont le parcours vient du titre en cours. Même titre, même partie : les scores se comparent.</p>
+    <img class="ecran" src="images/04-glisse.jpg" width="1600" height="900" loading="lazy"
+         alt="Glisse : un véhicule file sur une route en 3D au-dessus de l'océan, vers des blocs de couleur">
+    <div class="cartes">
+      <div class="carte"><h3>Glisse</h3><p>Une route en 3D qui monte quand la musique se calme et plonge quand elle s'emballe. Huit décors, six véhicules, deux règles.</p></div>
+      <div class="carte"><h3>Pistes</h3><p>Des notes avancent, une touche par piste. Quatre niveaux, de facile à expert.</p></div>
+      <div class="carte"><h3>Cibles</h3><p>Des cercles à toucher quand l'anneau se referme, à la souris ou au doigt.</p></div>
+    </div>
+    <div class="note">Les touches se choisissent pour chaque jeu, et une manette convient aussi. Le retard d'un casque Bluetooth se règle en huit battements.</div>
+  </div>
+</section>
+
+<section id="ecouter">
+  <div class="page">
+    <h2>Un vrai lecteur d'abord</h2>
+    <div class="cartes">
+      <div class="carte"><h3>Son</h3><p>Enchaînement sans blanc ou fondu, égaliseur à 10 bandes, volume égalisé, vitesse et tonalité séparées, mode exclusif et DSD.</p></div>
+      <div class="carte"><h3>Bibliothèque</h3><p>Recherche instantanée, playlists intelligentes, étiquettes, doublons, titres proches à l'oreille, rangement du dossier avec annulation.</p></div>
+      <div class="carte"><h3>Paroles et images</h3><p>Paroles synchronisées, diaporama de vos images avec douze effets, cinq thèmes et un éditeur pour créer le vôtre.</p></div>
+    </div>
+    <div class="grille">
+      <figure><img class="ecran" src="images/06-extrait.jpg" width="1600" height="900" loading="lazy"
+         alt="Boucle et extrait : la forme d'onde avec les repères A et B, le format et les fondus"><figcaption>Boucle et extrait : le passage choisi est recopié sans perte, dans le format d'origine.</figcaption></figure>
+      <figure><img class="ecran" src="images/08-mixage.jpg" width="1600" height="900" loading="lazy"
+         alt="La table de mixage à quatre platines, dans le thème Néon Audio"><figcaption>Quatre platines : tempo, égaliseur, filtre, boucle et enregistrement.</figcaption></figure>
+      <figure><img class="ecran" src="images/07-tactile.jpg" width="1600" height="900" loading="lazy"
+         alt="Le mode tactile : l'écran à gauche, une grande molette à droite"><figcaption>Mode tactile à molette, pour une tablette ou un écran de salon.</figcaption></figure>
+      <figure><img class="ecran" src="images/05-jeux.jpg" width="1600" height="900" loading="lazy"
+         alt="Le menu des jeux : règle, véhicule, couleur et décor, avec un aperçu en direct"><figcaption>Le menu des jeux, avec un aperçu en direct du décor et du véhicule.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="leger">
+  <div class="page">
+    <h2>Léger, même en mouvement</h2>
+    <p class="chapeau">Mesuré dans une fenêtre de 1360 × 820, avec les compteurs de Windows.</p>
+    <table>
+      <tr><th></th><th>Mémoire</th><th>Carte graphique</th></tr>
+      <tr><td>Au repos</td><td>146 Mo</td><td>0,1 %</td></tr>
+      <tr><td>Animation 2D</td><td>140 à 164 Mo</td><td>4 % en moyenne</td></tr>
+      <tr><td>Animation 3D</td><td>155 à 164 Mo</td><td>10 % en moyenne</td></tr>
+    </table>
+    <div class="note">Les animations se figent quand la musique s'arrête ou que la fenêtre est cachée. La part de carte graphique se plafonne dans les réglages.</div>
+  </div>
+</section>
+
+<section id="confiance">
+  <div class="page">
+    <h2>Rien ne quitte votre ordinateur</h2>
+    <div class="cartes">
+      <div class="carte"><h3>Aucune connexion internet</h3><p>Pas de compte, pas de statistiques, pas de mise à jour cachée. Une radio de votre réseau ou une IA déjà installée sur l'ordinateur ne sont jointes qu'à votre demande.</p></div>
+      <div class="carte"><h3>Vos fichiers restent intacts</h3><p>Un fichier de musique n'est modifié que si vous le demandez. Le rangement montre un aperçu et s'annule.</p></div>
+      <div class="carte"><h3>Code ouvert et vérifié</h3><p>Rust, sous licence MIT. Essais automatiques, <code>cargo audit</code> et <code>cargo deny</code> pour les failles connues et les licences.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="telecharger">
+  <div class="page">
+    <h2>Télécharger</h2>
+    <p class="chapeau">Version actuelle : <strong>1.4.1</strong>. Windows 10 ou 11, 64 bits. Dans la page <a href="https://github.com/36txXnxTrGXgSH/36MusicPC/releases/latest">Releases</a> :</p>
+    <table>
+      <tr><th>Fichier</th><th>Pour qui</th></tr>
+      <tr><td><code>36MusicPC-x.y.z.msi</code></td><td>Installation classique, sans droits administrateur : raccourci dans le menu Démarrer, désinstallation par les Paramètres de Windows.</td></tr>
+      <tr><td><code>36MusicPC-x.y.z-portable.zip</code></td><td>Sans installation : à décompresser où vous voulez. Toutes les données restent dans le dossier.</td></tr>
+    </table>
+    <div class="note">L'exécutable n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ».
+      Cliquez sur <em>Informations complémentaires</em>, puis <em>Exécuter quand même</em>.</div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="page">
+    36MusicPC — lecteur de musique en français, réalisé entièrement avec Claude, l'IA d'Anthropic.
+    Les images montrent une bibliothèque fictive, fabriquée par programme (<code>tests/demo.py</code>).
+    · <a href="https://github.com/36txXnxTrGXgSH/36MusicPC">Code source</a>
+    · <a href="https://36txxnxtrgxgsh.github.io/36Music/">36Music pour Android</a>
+    · <a href="https://36txxnxtrgxgsh.github.io/Portfolio-Github/">Mes autres projets</a>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,12 @@
+(
+    name: "Cristal",
+    description: "Un cristal entouré d'anneaux",
+    family: Flat,
+    crossfade: 1.5,
+    glow: 0.35,
+    when: Some(Any([Bright(0.55), Every([Major, Section(Full)]), Section(Release)])),
+    layers: [
+        (animation: "sculpture", variant: 1),
+        (animation: "ondes", variant: 3, blend: Screen, opacity: 0.65, listens: Mid, release: 0.25),
+    ],
+)

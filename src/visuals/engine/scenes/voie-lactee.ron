@@ -1,0 +1,12 @@
+(
+    name: "Voie lactée",
+    description: "Une galaxie traversée d'étoiles",
+    family: Flat,
+    crossfade: 2.5,
+    glow: 0.3,
+    when: Some(Any([Section(Calm), Section(Release), Every([Minor, Dark(0.5)])])),
+    layers: [
+        (animation: "espace", variant: 0, release: 0.6),
+        (animation: "particules", variant: 0, blend: Screen, opacity: 0.6, listens: High),
+    ],
+)

@@ -1,0 +1,13 @@
+(
+    name: "Pochette vivante",
+    description: "La pochette flotte devant ses propres couleurs",
+    family: Classic,
+    crossfade: 1.5,
+    glow: 0.1,
+    when: Some(Always),
+    layers: [
+        (animation: "ambiance", variant: 0, listens: Low, release: 0.8),
+        (animation: "ondes", variant: 0, blend: Screen, opacity: 0.4, listens: Mid),
+        (animation: "pochette", blend: Alpha),
+    ],
+)

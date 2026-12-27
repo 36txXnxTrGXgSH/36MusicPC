@@ -1,0 +1,11 @@
+(
+    name: "Platine",
+    description: "Un disque dont les sillons gardent les dernières secondes",
+    family: Deep,
+    crossfade: 1.6,
+    glow: 0.2,
+    when: Some(Every([Bpm(70.0, 115.0), Not(Bright(0.5))])),
+    layers: [
+        (animation: "objet", variant: 1),
+    ],
+)

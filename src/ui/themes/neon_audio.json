@@ -1,0 +1,18 @@
+{
+  "name": "Néon Audio",
+  "dark": true,
+  "background": "#0A0612",
+  "surface": "#170D28",
+  "sidebar": "#0F0819",
+  "text": "#F4EEFF",
+  "text_dim": "#A696C4",
+  "primary": "#FF3DBB",
+  "secondary": "#22E0F0",
+  "accent": "#FF6CCB",
+  "wheel": "#1E1036",
+  "wheel_text": "#F4EEFF",
+  "radius": 14,
+  "controls": "rounded",
+  "font": "mono",
+  "font_size": 13.5
+}

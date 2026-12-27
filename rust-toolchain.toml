@@ -1,0 +1,5 @@
+# Dernière version stable au démarrage du projet (26/12/2026).
+[toolchain]
+channel = "1.99.0"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc"]

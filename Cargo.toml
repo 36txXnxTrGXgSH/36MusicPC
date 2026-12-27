@@ -1,0 +1,98 @@
+# Workspace 36MusicPC — lecteur et gestionnaire de musique local, 100 % Rust.
+# Carte du projet et décisions : ARCHITECTURE.md
+
+[workspace]
+resolver = "3"
+members = [".", "src/analyse", "src/core", "src/visuals", "src/ia", "src/jeux", "src/ui"]
+
+[workspace.package]
+version = "1.4.1"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+m36-analyse = { path = "src/analyse" }
+m36-core = { path = "src/core" }
+m36-visuals = { path = "src/visuals" }
+m36-ia = { path = "src/ia" }
+m36-jeux = { path = "src/jeux" }
+m36-ui = { path = "src/ui" }
+
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+toml = "0.9"
+parking_lot = "0.13"
+crossbeam-channel = "0.5"
+cpal = "0.18"
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+egui = "0.38"
+egui_extras = { version = "0.38", default-features = false }
+egui-wgpu = "0.38"
+bytemuck = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "bmp", "gif", "tiff", "tga", "ico", "qoi", "pnm", "dds", "hdr", "exr", "ff"] }
+windows = "0.101"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+
+[package]
+name = "musicpc36"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "36musicpc"
+path = "src/main.rs"
+
+[dependencies]
+m36-core.workspace = true
+m36-ui.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[[bench]]
+name = "vitesse"
+harness = false
+
+[lints]
+workspace = true
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+# Décodage, DSP et IA restent utilisables en compilation de développement.
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+[dev-dependencies]
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+parking_lot.workspace = true
+tempfile = "3"
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_LibraryLoader"] }
+m36-ia.workspace = true
+m36-analyse.workspace = true
+m36-jeux.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

@@ -1,0 +1,18 @@
+{
+  "name": "WMP Glass",
+  "dark": true,
+  "background": "#0B1420",
+  "surface": "#14233A",
+  "sidebar": "#0E1B2C",
+  "text": "#E6F0FA",
+  "text_dim": "#93A9C2",
+  "primary": "#3FA9F5",
+  "secondary": "#8BD450",
+  "accent": "#6DC0FA",
+  "wheel": "#1B3050",
+  "wheel_text": "#DCEBFA",
+  "radius": 6,
+  "controls": "skeuo",
+  "font": "sans",
+  "font_size": 14
+}

@@ -1,0 +1,12 @@
+(
+    name: "Course néon",
+    description: "Le petit héros court devant un horizon néon",
+    family: Pixels,
+    crossfade: 1.0,
+    glow: 0.2,
+    when: Some(Not(Always)),
+    layers: [
+        (animation: "grille", variant: 0, listens: Low),
+        (animation: "plateforme", blend: Alpha),
+    ],
+)

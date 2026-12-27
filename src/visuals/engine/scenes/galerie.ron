@@ -1,0 +1,12 @@
+(
+    name: "Galerie",
+    description: "Des couleurs calmes derrière un verre cannelé",
+    family: Words,
+    crossfade: 2.5,
+    glow: 0.1,
+    when: Some(Any([Every([Section(Calm), Not(Minor)]), Every([Section(Release), Bright(0.35)])])),
+    layers: [
+        (animation: "moderne", variant: 3, attack: 0.05, release: 0.5),
+        (animation: "moderne", variant: 2, blend: Screen, opacity: 0.18, listens: High),
+    ],
+)

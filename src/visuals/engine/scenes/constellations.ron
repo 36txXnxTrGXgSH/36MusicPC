@@ -1,0 +1,11 @@
+(
+    name: "Constellations",
+    description: "Douze figures, une par note, qui s'allument quand elle sonne",
+    family: Deep,
+    crossfade: 2.5,
+    glow: 0.3,
+    when: Some(Any([Every([Section(Calm), Bright(0.35)]), Every([Section(Calm), Minor])])),
+    layers: [
+        (animation: "nuee", variant: 2, attack: 0.03, release: 0.6),
+    ],
+)

@@ -1,0 +1,12 @@
+(
+    name: "Vallée",
+    description: "Un survol de montagnes nées du son, sous une pluie fine",
+    family: Deep,
+    crossfade: 1.8,
+    glow: 0.15,
+    when: Some(Any([Every([Bpm(75.0, 125.0), Section(Rise)]), Every([Section(Full), Dominant(Low)])])),
+    layers: [
+        (animation: "monde", variant: 0, attack: 0.02, release: 0.3),
+        (animation: "nuee", variant: 0, blend: Add, opacity: 0.45, listens: High),
+    ],
+)

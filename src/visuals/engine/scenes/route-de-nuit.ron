@@ -1,0 +1,12 @@
+(
+    name: "Route de nuit",
+    description: "La route des années 80 sous une pluie de lumière",
+    family: Deep,
+    crossfade: 1.5,
+    glow: 0.35,
+    when: Some(Any([Every([Bpm(80.0, 125.0), Minor]), Section(Rise)])),
+    layers: [
+        (animation: "paysage", variant: 0, listens: Low),
+        (animation: "particules", variant: 1, blend: Screen, opacity: 0.55, listens: High),
+    ],
+)

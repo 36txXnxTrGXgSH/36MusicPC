@@ -1,0 +1,28 @@
+[package]
+name = "m36-ia"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+m36-core.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+cpal.workspace = true
+whisper-rs = "0.16"
+windows = { workspace = true, features = ["Media_SpeechSynthesis", "Media_Core", "Storage_Streams", "Foundation_Collections", "Win32_System_WinRT", "Win32_Media_Audio", "Win32_Foundation"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

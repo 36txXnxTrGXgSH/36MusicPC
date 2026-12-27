@@ -1,0 +1,12 @@
+(
+    name: "Aurore",
+    description: "Un voile lent au-dessus des montagnes",
+    family: Flat,
+    crossfade: 3.0,
+    glow: 0.25,
+    when: Some(Any([Section(Calm), Section(Release), Dark(0.35)])),
+    layers: [
+        (animation: "ambiance", variant: 1, attack: 0.3, release: 1.2),
+        (animation: "particules", variant: 2, blend: Screen, opacity: 0.6, listens: High, release: 0.6),
+    ],
+)

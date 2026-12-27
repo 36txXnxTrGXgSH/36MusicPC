@@ -1,0 +1,12 @@
+(
+    name: "Tempête",
+    description: "Des éclairs au-dessus d'un océan agité",
+    family: Flat,
+    crossfade: 1.0,
+    glow: 0.4,
+    when: Some(Any([Every([Section(Full), Dominant(Low)]), Every([Section(Rise), Minor])])),
+    layers: [
+        (animation: "paysage", variant: 2, listens: Low, attack: 0.05, release: 0.4),
+        (animation: "elements", variant: 1, blend: Screen, opacity: 0.8, listens: High),
+    ],
+)

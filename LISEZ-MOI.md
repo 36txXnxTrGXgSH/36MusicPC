@@ -1,0 +1,113 @@
+# 36MusicPC
+
+Lecteur et gestionnaire de musique pour Windows. Tout reste sur l'ordinateur : pas de compte, pas de télémétrie, pas de connexion à Internet.
+
+## Démarrer
+
+- **Installateur** : `36MusicPC-1.4.1.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
+- **Version portable** : décompresser le zip et lancer `36musicpc.exe`. Données dans le dossier `donnees` voisin.
+- **Depuis les sources** : `demarrer.bat`.
+
+Au premier lancement, choisissez votre dossier de musique, ou déposez-le sur la fenêtre. Une carte en bas à droite montre l'avancement, puis annonce « Bibliothèque chargée ». Les fichiers ne sont jamais modifiés sans votre demande.
+
+**Ouvrir vos fichiers audio avec 36MusicPC** : acceptez la proposition du premier lancement, ou passez par Réglages → Bibliothèque. Windows ouvre alors sa page de réglages ; cliquez-y sur « Définir par défaut ». Un double-clic sur un morceau le lit dans la fenêtre déjà ouverte. Un fichier hors de vos dossiers se lit sans être ajouté à la bibliothèque.
+
+## Utiliser
+
+| Pour | Faire |
+|---|---|
+| Lire un titre | double-clic, ou Entrée |
+| Remplir la file | y glisser des titres, ou des fichiers de l'Explorateur |
+| Trouver un titre | Ctrl+F |
+| Lancer une commande ou écrire à l'assistant | Ctrl+K |
+| Passer au mode tactile à molette, et en revenir | Ctrl+T |
+| Voir l'animation en grand | F |
+| Répéter un passage | A, puis B |
+| Jouer sur la musique | J |
+| Ranger, étiqueter, noter, ajouter à une playlist | clic droit sur un titre |
+| Parler à l'assistant | tenir F9 |
+
+La liste complète est dans Réglages → Raccourcis.
+
+**Mode tactile** : tourner autour de la molette fait défiler le menu, ou règle le volume pendant la lecture. Le centre valide, un appui long ouvre les actions du titre, MENU revient en arrière. Glisser l'écran à gauche ou à droite change de titre.
+
+## Animations
+
+Ouvrez « À l'écoute » en grand (F), puis faites un **clic droit sur l'image** : tout est dans ce menu.
+
+| Touche | Effet |
+|---|---|
+| F, Maj+F | agrandir, animation suivante |
+| G | scène suivante |
+| V, C | variante suivante, couleurs suivantes |
+| 1 à 8, L | cacher une couche, ouvrir la table visuelle |
+| I | titre et temps sur l'image |
+| F11, Ctrl+L | plein écran, verrouiller les commandes |
+| Ctrl+Maj+S, Ctrl+Maj+R | enregistrer une image, filmer la vue avec le son |
+| F3 | cadence, temps de calcul et mémoire |
+
+**Familles** : Classiques, Animations 2D, Animations 3D, Époques, Jeu vidéo, Images et textes, Mes scènes. Tous les menus suivent ce rangement.
+
+**Plateforme** (famille Jeu vidéo) : un petit héros en gros pixels court tout seul, saute en rythme et ramasse des notes. Huit environnements : prairie, souterrain, neige, forêt la nuit, désert, château, ciel et plage. « Voyage » en change à chaque partie du morceau.
+
+**Scènes** : 29 scènes mélangent plusieurs animations. « Selon la musique » choisit d'après le tempo, la tonalité et l'énergie, et change sur un temps fort. La table visuelle règle chaque couche : opacité, mélange, bande du son écoutée. Une scène modifiée est enregistrée à part ; l'originale reste disponible.
+
+**Styles** : années 70, 80 et 2000, moderne, organique, et des mondes en 3D. Le monde vient du son du morceau : le même titre redonne toujours le même.
+
+**Consommation** : Réglages → Affichage → « Carte graphique au plus », 5 % par défaut, le double pour la 3D. La qualité et la cadence s'ajustent pour s'en approcher. En plein écran sur un très grand écran, afficher l'image dépasse déjà ce chiffre. Quand la musique s'arrête ou que la fenêtre est cachée, les animations se figent et ne consomment plus rien. F3 montre la consommation en direct.
+
+**Diaporama** : Réglages → Affichage → « Choisir les images… ». Prenez une image, tout son dossier sera utilisé. Douze effets, dont « Silhouette en spectre » : le contour du sujet devient une barre de spectre. Le sujet est repéré sans IA ; s'il n'est pas net, un autre effet prend le relais.
+
+Formats lus : JPEG, PNG, WebP, GIF, BMP, TIFF, TGA, ICO, QOI, PNM, DDS, HDR, EXR, Farbfeld et SVG. Les GIF, WebP et PNG animés bougent. HEIC, AVIF, JPEG XL et photos RAW si Windows sait les ouvrir.
+
+Un petit « i » suit chaque option technique : passez le curseur dessus pour l'explication.
+
+## Boucle et extrait
+
+Touche A au début du passage, B à la fin, puis Ctrl+B pour régler et enregistrer. Les repères se déplacent sur la forme d'onde et s'accrochent aux temps ; tenez Alt pour les poser librement.
+
+| Fichier | Extrait |
+|---|---|
+| WAV, AIFF, FLAC, ALAC | mêmes échantillons |
+| MP3, AAC (M4A), Ogg Vorbis, Opus | même son compressé, recopié sans perte |
+| AAC et MP2 bruts | recopiés, coupés à 13 ms près |
+| WMA | encodé une nouvelle fois par Windows |
+| APE, DSD, MIDI | enregistrés en FLAC |
+
+Avec un fondu, les formats compressés doivent être encodés à nouveau ; l'application le signale. Un extrait Vorbis peut commencer jusqu'à 23 ms trop tôt dans certains autres lecteurs. Le fichier d'origine n'est jamais modifié.
+
+## Jeux
+
+Touche J, avec un titre de la bibliothèque en cours.
+
+- **Pistes** : des notes avancent, une touche par piste, écrite sous chacune.
+- **Cibles** : des cercles à toucher quand l'anneau se referme, à la souris ou au doigt.
+- **Glisse** : une route en 3D sculptée par le morceau ; elle monte quand il se calme, plonge et accélère quand il s'emballe. « Assortir » : rassemblez trois blocs de la même couleur. « Esquiver » : prenez les colorés, évitez les gris. Huit décors, ou un choisi d'après le morceau ; six véhicules, dans la couleur de votre choix.
+
+**Touches** : « Touches… », dans le menu des jeux, change celles de chaque jeu. Glisse se joue aussi à la souris, au doigt ou à la manette.
+
+Quatre niveaux, une démonstration, et le meilleur score gardé par titre. Les notes viennent du son du morceau : même titre, même partie. Une manette convient aussi.
+
+Si vos coups semblent décalés, surtout avec un casque Bluetooth, choisissez « Caler le son » : huit battements suffisent, et le réglage est gardé pour cet appareil.
+
+## Assistant
+
+Les commandes simples écrites avec Ctrl+K marchent sans rien ajouter. L'application ne télécharge jamais rien.
+
+**Relier une IA déjà installée** (facultatif) : ouvrez Ollama, LM Studio, llama.cpp ou un autre serveur local compatible, puis choisissez son modèle dans Réglages → Voix → « IA de cet ordinateur ». Elle comprend alors les demandes libres : « fais une playlist Route avec tous mes titres rock ». Le modèle doit savoir appeler des outils. Seules les adresses de cet ordinateur sont acceptées. L'IA peut chercher, lire, créer des playlists et changer l'affichage, jamais modifier un fichier de musique. Une petite IA peut se tromper dans ses phrases : l'écran fait foi.
+
+**Parler** (facultatif) : placez `ggml-small.bin` de whisper.cpp (environ 470 Mo) dans le dossier des modèles, indiqué dans Réglages → Voix.
+
+## Limites
+
+- Les fichiers protégés (DRM) ne se lisent pas.
+- WMA passe par le composant de Windows, absent des éditions « N ».
+- ASIO n'est pas inclus : il faut compiler avec `--features m36-core/asio` et le kit de Steinberg. Le mode exclusif WASAPI couvre le besoin courant.
+- Le visage de l'IA est une ébauche.
+- Sans carte graphique, l'affichage est lent et la pochette remplace les animations.
+- Une vidéo filmée garde la taille de la vue, 1920 × 1080 au plus, à 30 images par seconde.
+- Une carte de morceau (temps, sections, jeux) n'est pas calculée au-delà de 20 minutes.
+
+## Développer
+
+Lire `CONTEXT.md`, puis la spec du domaine dans `specs/`. `empaqueter.ps1` fabrique l'installateur et le zip dans `dist/`.

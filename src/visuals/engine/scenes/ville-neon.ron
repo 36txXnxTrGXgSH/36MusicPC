@@ -1,0 +1,12 @@
+(
+    name: "Ville néon",
+    description: "Une ville la nuit et son spectre au premier plan",
+    family: Eras,
+    crossfade: 1.2,
+    glow: 0.45,
+    when: Some(Any([Every([Section(Full), Minor]), Bpm(95.0, 135.0)])),
+    layers: [
+        (animation: "ville", variant: 1, listens: Low),
+        (animation: "spectre", variant: 0, blend: Screen, opacity: 0.5, mirror: Sides),
+    ],
+)

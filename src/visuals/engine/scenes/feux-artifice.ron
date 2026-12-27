@@ -1,0 +1,11 @@
+(
+    name: "Feux d'artifice",
+    description: "Chaque attaque fait partir une gerbe",
+    family: Deep,
+    crossfade: 0.8,
+    glow: 0.35,
+    when: Some(Every([Section(Full), Dominant(Low)])),
+    layers: [
+        (animation: "nuee", variant: 1),
+    ],
+)

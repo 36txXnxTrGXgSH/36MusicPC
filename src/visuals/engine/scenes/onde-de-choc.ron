@@ -1,0 +1,12 @@
+(
+    name: "Onde de choc",
+    description: "Une plaine de blocs soulevée depuis son centre",
+    family: Deep,
+    crossfade: 1.0,
+    glow: 0.2,
+    when: Some(Every([Dominant(Low), Bpm(90.0, 150.0)])),
+    layers: [
+        (animation: "grille", variant: 0),
+        (animation: "nuee", variant: 3, blend: Add, opacity: 0.22, listens: High),
+    ],
+)

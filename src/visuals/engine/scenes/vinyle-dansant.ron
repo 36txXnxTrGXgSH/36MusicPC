@@ -1,0 +1,12 @@
+(
+    name: "Vinyle dansant",
+    description: "Votre disque au milieu d'un nuage de couleurs",
+    family: Classic,
+    crossfade: 1.5,
+    glow: 0.15,
+    when: Some(Every([Bpm(70.0, 130.0), Major])),
+    layers: [
+        (animation: "ambiance", variant: 2, listens: Low, attack: 0.05, release: 0.6),
+        (animation: "vinyle", variant: 2, blend: Alpha),
+    ],
+)

@@ -1,0 +1,13 @@
+(
+    name: "Écran partagé",
+    description: "La pochette à gauche, les paroles à droite",
+    family: Words,
+    crossfade: 1.0,
+    glow: 0.0,
+    when: Some(Not(Always)),
+    layers: [
+        (animation: "ambiance", variant: 0, listens: Low, attack: 0.1, release: 1.0, intensity: 0.5),
+        (animation: "pochette", blend: Alpha, pan: -0.46, zoom: 0.62),
+        (animation: "paroles", blend: Alpha, pan: 0.46, zoom: 0.56),
+    ],
+)

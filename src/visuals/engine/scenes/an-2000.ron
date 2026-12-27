@@ -1,0 +1,12 @@
+(
+    name: "An 2000",
+    description: "Barres brillantes devant un halo qui tourne",
+    family: Eras,
+    crossfade: 1.0,
+    glow: 0.3,
+    when: Some(Any([Every([Bpm(118.0, 150.0), Section(Full)]), Every([Major, Bright(0.5)])])),
+    layers: [
+        (animation: "annees-2000", variant: 3, listens: Mid, colors: Some(((150, 235, 60), (40, 140, 255), (8, 14, 30)))),
+        (animation: "annees-2000", variant: 0, blend: Screen, opacity: 0.85, colors: Some(((150, 235, 60), (40, 140, 255), (0, 0, 0)))),
+    ],
+)

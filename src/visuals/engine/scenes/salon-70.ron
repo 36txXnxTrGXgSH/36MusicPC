@@ -1,0 +1,12 @@
+(
+    name: "Salon 70",
+    description: "Cercles orangés qui respirent avec la basse",
+    family: Eras,
+    crossfade: 1.5,
+    glow: 0.0,
+    when: Some(Any([Every([Bpm(70.0, 118.0), Major]), Every([Section(Release), Dominant(Mid)])])),
+    layers: [
+        (animation: "annees-70", variant: 0, listens: Low, attack: 0.03, release: 0.35, colors: Some(((244, 148, 40), (196, 62, 28), (66, 30, 18)))),
+        (animation: "particules", variant: 2, blend: Screen, opacity: 0.3, listens: High),
+    ],
+)

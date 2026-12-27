@@ -1,0 +1,12 @@
+(
+    name: "Serre",
+    description: "Une fleur de graines dans un jardin vivant",
+    family: Flat,
+    crossfade: 2.0,
+    glow: 0.2,
+    when: Some(Any([Every([Section(Calm), Dominant(Mid)]), Every([Bpm(60.0, 110.0), Major])])),
+    layers: [
+        (animation: "organique", variant: 3, listens: Mid, release: 0.5, intensity: 0.45, colors: Some(((170, 200, 90), (40, 110, 80), (6, 16, 14)))),
+        (animation: "organique", variant: 2, blend: Alpha, colors: Some(((236, 190, 96), (70, 150, 110), (0, 0, 0)))),
+    ],
+)

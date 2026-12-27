@@ -1,0 +1,12 @@
+(
+    name: "Feu de camp",
+    description: "Des flammes qui montent avec les graves",
+    family: Flat,
+    crossfade: 2.0,
+    glow: 0.4,
+    when: Some(Any([Every([Section(Calm), Major]), Every([Dominant(Low), Bpm(60.0, 100.0)])])),
+    layers: [
+        (animation: "elements", variant: 0, listens: Low, attack: 0.05, release: 0.5),
+        (animation: "particules", variant: 2, blend: Add, opacity: 0.45, listens: High, colors: Some(((255, 170, 70), (255, 90, 30), (12, 4, 2)))),
+    ],
+)

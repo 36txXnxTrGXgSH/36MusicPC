@@ -1,0 +1,6 @@
+/target
+/bin
+/dist
+/donnees
+/modeles
+*.log
