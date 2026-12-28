@@ -23,14 +23,14 @@ pub const SERVER: &str = "Un programme comme Ollama ou LM Studio fait tourner un
 pub const WHISPER: &str = "Whisper transforme votre voix en texte, sur ce PC. « small » est un bon compromis ; « medium » comprend mieux mais répond moins vite.";
 pub const WAKE: &str = "Le micro reste ouvert et attend ce mot pour vous écouter. Le son est traité sur ce PC et n'est pas conservé.";
 pub const SCALE: &str = "Agrandit ou réduit toute l'interface. Aussi avec Ctrl et la molette.";
-pub const QUALITY: &str = "« Automatique » garde les animations sous la part de carte graphique choisie en dessous, et les allège aussi quand la carte peine, par exemple pendant un jeu. La musique n'est jamais touchée.\n\n« Maximale » calcule tout, sans limite.";
+pub const QUALITY: &str = "« Automatique » garde les animations sous la part de carte graphique choisie en dessous, et les allège aussi quand la carte peine, par exemple pendant un jeu. La musique n'est jamais touchée.\n\n« Maximale » calcule tout. Si un effet du diaporama dépasse 10 % de la carte, il affiche moins d'images par seconde, jusqu'à 28 environ. L'image garde toute sa finesse.";
 pub const SHARE: &str = "Part de la carte graphique que les animations essaient de ne pas dépasser, comme l'affiche le Gestionnaire des tâches. Les animations 3D ont droit au double.\n\nQuand l'ordinateur est calme, la carte tourne au ralenti : 5 % de presque rien. La touche F3 montre la consommation en direct.";
 pub const REST: &str = "Coché : les animations ralentissent puis se figent quand la musique s'arrête, et ne consomment plus rien. Elles s'arrêtent aussi quand une autre fenêtre cache 36MusicPC.";
 /// Parts proposées pour la carte graphique, en pour cent.
 pub const SHARES: [(f32, &str); 4] = [(5.0, "5 %"), (10.0, "10 %"), (20.0, "20 %"), (100.0, "Sans limite")];
 pub const FPS: &str = "Au-delà de 60, le mouvement est un peu plus fluide sur un écran rapide, mais la carte graphique travaille davantage. 30 convient à un ordinateur portable sur batterie.";
-pub const BEATS: &str =
-    "« Au rythme » change d'image tous les seize temps forts, soit environ quatre mesures.";
+pub const BEATS: &str = "« Au rythme » change d'image toutes les seize frappes suivies, ou à chaque drop si c'est lui qui est suivi.";
+pub const PULSE: &str = "Chaque voyant bat avec sa source dans le titre en cours. Si l'image semble à contretemps, choisissez celle que vous entendez le mieux. Ce choix vaut pour toutes les animations.";
 pub const MIX_TEMPO: &str = "Vitesse de la platine, en pourcentage. « Caler le tempo » la règle pour que deux titres battent ensemble.";
 pub const MIX_EQ: &str = "Coupe ou renforce cette partie du son. Pour un mélange propre, baissez les graves d'une platine avant de monter l'autre.";
 pub const MIX_FILTER: &str = "À gauche, passe-bas : seuls les graves restent, le son s'étouffe. À droite, passe-haut : les graves disparaissent.";

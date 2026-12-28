@@ -8,7 +8,7 @@ use std::time::Instant;
 
 impl App {
     pub fn show_control(&mut self, ctx: &egui::Context) {
-        m36_visuals::engine::timing::measure(self.vue.control);
+        m36_visuals::engine::timing::measure(self.vue.control || self.measuring());
         if !self.vue.control {
             return;
         }
@@ -49,6 +49,11 @@ impl App {
             ),
             None => format!("en direct : {:.0} bpm ({:.0} %)", f.bpm, f.steady * 100.0),
         });
+        lines.push(format!(
+            "rythme suivi : {}, {} frappes",
+            self.pulse_now().name().to_lowercase(),
+            f.beat_count
+        ));
         if v.map.is_some() {
             let m = &v.moment;
             let next = m

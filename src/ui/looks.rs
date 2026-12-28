@@ -8,7 +8,7 @@ use crate::widgets::{self, dim, section};
 use egui::{Color32, ComboBox, Rect, ScrollArea, Sense, Slider, Stroke, StrokeKind, Ui, vec2};
 use m36_core::config::{Mode, VisualColors, VisualLook};
 use m36_visuals::photo::pair;
-use m36_visuals::slideshow::{PARTICLES, TRANSITIONS};
+use m36_visuals::slideshow::{PARTICLES, SHELVES, STYLES, TRANSITIONS};
 use m36_visuals::{Look, Palette, pictures};
 use std::path::PathBuf;
 
@@ -111,7 +111,9 @@ impl App {
             .default_pos(ctx.content_rect().right_top() + vec2(-430.0, 16.0))
             .show(ctx, |ui| {
                 ui.set_width(380.0);
-                self.look_body(ui, &t, &id, variants);
+                let most = (ctx.content_rect().height() - 110.0).max(160.0);
+                let area = ScrollArea::vertical().max_height(most).min_scrolled_height(most);
+                area.show(ui, |ui| self.look_body(ui, &t, &id, variants));
             });
         self.looks_open &= open;
     }
@@ -119,8 +121,40 @@ impl App {
     fn look_body(&mut self, ui: &mut Ui, t: &Theme, id: &str, variants: &[&str]) {
         let before = self.look(id);
         let mut l = before.clone();
-        if !variants.is_empty() {
-            section(ui, t, if id == "diaporama" { "Effet" } else { "Variante" });
+        if id == "diaporama" {
+            section(ui, t, "Effet");
+            ui.selectable_value(&mut l.variant, 0, "Automatique : un autre à chaque image");
+            ui.add_space(4.0);
+            // Un rayon à la fois : la liste entière dépasserait de l'écran.
+            let key = egui::Id::unique("rayon des effets");
+            let own = SHELVES.iter().position(|s| s.1.contains(&l.variant)).unwrap_or(0);
+            // L'effet a changé ailleurs, au clavier par exemple : son rayon s'ouvre.
+            let kept: Option<(usize, usize)> = ui.data(|d| d.get_temp(key));
+            let mut shelf = kept.filter(|k| k.0 == l.variant).map_or(own, |k| k.1);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                for (i, (name, _)) in SHELVES.iter().enumerate() {
+                    let on = shelf == i;
+                    let text = egui::RichText::new(*name).color(if on { t.primary } else { t.text_dim });
+                    if ui.add(egui::Button::new(text).frame(false)).clicked() {
+                        shelf = i;
+                    }
+                }
+                // Le dernier nom reste à gauche de la barre de défilement.
+                ui.allocate_space(vec2(0.0, 1.0));
+            });
+            ui.vertical(|ui| {
+                // Trois lignes pour tous les rayons : le reste du menu ne bouge pas.
+                ui.set_min_height(3.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y));
+                ui.horizontal_wrapped(|ui| {
+                    for i in SHELVES[shelf.min(SHELVES.len() - 1)].1 {
+                        ui.selectable_value(&mut l.variant, *i, STYLES[*i]);
+                    }
+                });
+            });
+            ui.data_mut(|d| d.insert_temp(key, (l.variant, shelf)));
+        } else if !variants.is_empty() {
+            section(ui, t, "Variante");
             ui.horizontal_wrapped(|ui| {
                 for (i, v) in variants.iter().enumerate() {
                     ui.selectable_value(&mut l.variant, i, *v);
@@ -169,6 +203,7 @@ impl App {
             ui.add(Slider::new(&mut l.intensity, 0.3..=2.0).step_by(0.1).suffix(" ×").fixed_decimals(1));
             ui.end_row();
         });
+        self.pulse_section(ui, t);
         if id == "diaporama" {
             section(ui, t, "Diaporama");
             self.slideshow_options(ui);

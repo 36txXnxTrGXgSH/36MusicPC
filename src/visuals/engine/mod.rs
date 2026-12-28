@@ -213,6 +213,8 @@ fn prepare(
         let Some(k) = visuals.iter().position(|v| v.info().id == l.animation) else { continue };
         let (look, palette, speed) = looks(l);
         let state = &mut p.states[i];
+        // Un drop emporte tout : le mouvement s'accélère un instant.
+        let speed = speed * (1.0 + 1.3 * base.sound.surge);
         state.time += f64::from(dt * speed);
         let sound = state.heard.listen(base.sound, l, dt);
         let pace =

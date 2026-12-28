@@ -7,7 +7,8 @@ use crate::settings::Tab;
 use m36_core::config::Mode;
 use m36_core::playback::queue::Repeat;
 use m36_core::playback::{Command, PlaybackController};
-use m36_jeux::glide::{Craft, Place};
+use m36_jeux::aim::Style;
+use m36_jeux::glide::{Craft, Place, Rules};
 use m36_jeux::{Game, Level};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -152,27 +153,38 @@ impl Capture {
                 a.toggle_game();
             }),
         );
-        for (name, place, craft) in [
-            ("jeu-menu-glisse", Place::Neon, Craft::Racer),
-            ("jeu-menu-glisse-ocean", Place::Ocean, Craft::Board),
+        for (name, place, craft, rules) in [
+            ("jeu-menu-glisse", Place::Neon, Craft::Racer, Rules::Match),
+            ("jeu-menu-glisse-ocean", Place::Ocean, Craft::Board, Rules::Match),
+            ("jeu-menu-esquive", Place::Neon, Craft::Arrow, Rules::Avoid),
         ] {
             add(
                 name,
                 Box::new(move |a| {
                     let g = &mut a.config.games;
-                    (g.game, g.place, g.craft) = (Game::Glide, place, craft);
+                    (g.game, g.place, g.craft, g.rules) = (Game::Glide, place, craft, rules);
                 }),
             );
         }
-        for (name, game, level) in [
-            ("jeu-pistes", Game::Lanes, Level::Hard),
-            ("jeu-cibles", Game::Aim, Level::Normal),
-            ("jeu-glisse", Game::Glide, Level::Hard),
+        for (name, game) in
+            [("jeu-menu-pistes", Game::Lanes), ("jeu-menu-cibles", Game::Aim), ("jeu-menu-fin", Game::Glide)]
+        {
+            add(name, Box::new(move |a| a.config.games.game = game));
+        }
+        add("jeu-regles", Box::new(|a| a.help_game()));
+        for (name, game, style, level, rules) in [
+            ("jeu-pistes", Game::Lanes, Style::Circles, Level::Hard, Rules::Match),
+            ("jeu-cibles", Game::Aim, Style::Circles, Level::Normal, Rules::Match),
+            ("jeu-tambour", Game::Aim, Style::Drum, Level::Normal, Rules::Match),
+            ("jeu-recolte", Game::Aim, Style::Catch, Level::Normal, Rules::Match),
+            ("jeu-esquive", Game::Glide, Style::Circles, Level::Hard, Rules::Avoid),
+            ("jeu-glisse", Game::Glide, Style::Circles, Level::Hard, Rules::Match),
         ] {
             add(
                 name,
                 Box::new(move |a| {
-                    (a.config.games.game, a.config.games.level) = (game, level);
+                    let g = &mut a.config.games;
+                    (g.game, g.style, g.level, g.rules) = (game, style, level, rules);
                     a.demo_game();
                 }),
             );
@@ -244,6 +256,7 @@ impl Capture {
                 a.looks_open = true;
             }),
         );
+        add("apparence-diaporama", Box::new(|a| a.choose_visual("diaporama")));
         add("controle", Box::new(|a| (a.looks_open, a.vue.control) = (false, true)));
         add("fin-controle", Box::new(|a| a.vue.control = false));
         add("fin-apparence", Box::new(|a| a.looks_open = false));

@@ -10,11 +10,14 @@ struct Globals {
     music: vec4<f32>,    // graves, médiums, aigus, battement
     ship: vec4<f32>,     // place du véhicule, puis distance parcourue
     low: vec4<f32>,      // ciel à l'horizon, puis densité de la brume
-    high: vec4<f32>,
+    high: vec4<f32>,     // ciel au zénith, puis demi-largeur de la route
     sun: vec4<f32>,
     sun_dir: vec4<f32>,  // puis part de lumière ambiante
-    soil: vec4<f32>,
-    soil2: vec4<f32>,
+    soil: vec4<f32>,     // puis part de la nuit
+    soil2: vec4<f32>,    // puis nuages
+    trip: vec4<f32>,     // décor suivant, place du passage, part de son ciel, longueur du passage
+    next: vec4<f32>,     // sol du décor suivant
+    next2: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -43,10 +46,10 @@ fn fbm(p: vec2<f32>) -> f32 {
 
 /// Du froid au chaud, comme les couleurs des blocs.
 fn warm(h: f32) -> vec3<f32> {
-    let k = clamp(h, 0.0, 1.0) * 4.0;
-    let c = array(vec3(0.34, 0.10, 0.95), vec3(0.05, 0.35, 1.0), vec3(0.03, 0.85, 0.38),
-        vec3(1.0, 0.62, 0.05), vec3(1.0, 0.10, 0.10));
-    let i = min(i32(k), 3);
+    let k = clamp(h, 0.0, 1.0) * 5.0;
+    let c = array(vec3(0.36, 0.08, 0.95), vec3(0.04, 0.32, 1.0), vec3(0.03, 0.80, 0.34),
+        vec3(1.0, 0.80, 0.06), vec3(1.0, 0.36, 0.02), vec3(1.0, 0.05, 0.08));
+    let i = min(i32(k), 4);
     return mix(c[i], c[i + 1], k - f32(i));
 }
 
@@ -93,12 +96,19 @@ fn planet(d: vec3<f32>, at: vec3<f32>, radius: f32, a: vec3<f32>, b: vec3<f32>) 
 }
 
 fn sky(way: vec3<f32>) -> vec3<f32> {
+    let c = sky_of(way, i32(g.size.z), g.soil2.rgb);
+    if g.trip.z <= 0.0 { return c; }
+    return mix(c, sky_of(way, i32(g.trip.x), g.next2.rgb), g.trip.z);
+}
+
+fn sky_of(way: vec3<f32>, place: i32, rocks: vec3<f32>) -> vec3<f32> {
     var c = haze(way);
     let d = level(way);
+    let night = g.soil.w;
     let s = dot(d, g.sun_dir.xyz);
     let around = atan2(d.x, d.z);
     let t = g.eye.w;
-    switch i32(g.size.z) {
+    switch place {
         case SPACE: {
             let cloud = fbm(d.xy * 2.4 + d.z * 1.7);
             let far = fbm(d.zy * 3.1 + d.x * 2.0 + 9.0);
@@ -126,22 +136,28 @@ fn sky(way: vec3<f32>) -> vec3<f32> {
             c += stars(d, 0.10) * smoothstep(0.1, 0.5, d.y);
         }
         case OCEAN, PEAKS, DESERT: {
-            c += g.sun.rgb * smoothstep(0.9993, 0.9997, s) * 6.0;
+            let clear = 1.0 - g.soil2.w;
+            c += g.sun.rgb * smoothstep(0.9993, 0.9997, s) * 6.0 * (1.0 - smoothstep(0.55, 0.95, night));
+            if night > 0.02 {
+                c += stars(d, 0.16) * smoothstep(0.03, 0.35, d.y) * night * clear;
+                let m = planet(d, g.sun_dir.xyz + vec3(0.0, 0.03, 0.0), 0.045, vec3(0.80, 0.84, 0.96), vec3(1.0));
+                c = mix(c, vec3(0.80, 0.86, 1.0) * (0.75 + 0.35 * m.g), smoothstep(0.75, 1.0, night) * m.a * (0.25 + 0.75 * clear));
+            }
             if d.y > 0.015 {
                 let p = d.xz / (d.y + 0.12);
-                let k = smoothstep(0.50, 0.82, fbm(p * 0.9 + t * 0.012)) * smoothstep(0.015, 0.2, d.y);
-                c = mix(c, mix(g.low.rgb * 0.8, vec3(1.0, 0.95, 0.9), 0.55) * (0.6 + 0.5 * max(s, 0.0)), k * 0.75);
+                let k = smoothstep(0.50 - 0.22 * g.soil2.w, 0.82 - 0.16 * g.soil2.w, fbm(p * 0.9 + t * 0.012)) * smoothstep(0.015, 0.2, d.y);
+                c = mix(c, mix(g.low.rgb * 0.8, vec3(1.0, 0.95, 0.9) * (1.0 - 0.9 * night) * (1.0 - 0.45 * g.soil2.w), 0.55) * (0.6 + 0.5 * max(s, 0.0)), k * 0.75);
             }
-            if i32(g.size.z) != OCEAN {
+            if place != OCEAN {
                 // Reliefs lointains : arêtes vives en montagne, plateaux au désert.
                 for (var i = 0; i < 3; i++) {
                     let f = f32(i);
                     var h = fbm(vec2(around * (7.0 + f * 5.0) + f * 31.0, f)) * (0.20 - f * 0.055);
-                    if i32(g.size.z) == DESERT { h = smoothstep(0.35, 0.55, h / (0.20 - f * 0.055)) * (0.085 - f * 0.02); }
+                    if place == DESERT { h = smoothstep(0.35, 0.55, h / (0.20 - f * 0.055)) * (0.085 - f * 0.02); }
                     // Le pied des reliefs se perd dans la brume.
                     let cover = smoothstep(0.0, 0.004, h - d.y - 0.004) * smoothstep(-0.03, 0.035, d.y);
-                    let snow = f32(i32(g.size.z) == PEAKS) * smoothstep(0.02, 0.09, d.y + noise(vec2(around * 60.0, d.y * 90.0)) * 0.03);
-                    let rock = mix(g.soil2.rgb * 0.5, vec3(0.62, 0.70, 0.82), snow);
+                    let snow = f32(place == PEAKS) * smoothstep(0.02, 0.09, d.y + noise(vec2(around * 60.0, d.y * 90.0)) * 0.03);
+                    let rock = mix(rocks * 0.5, vec3(0.62, 0.70, 0.82), snow) * (1.0 - 0.82 * night);
                     c = mix(c, mix(rock, g.low.rgb, 0.72 - f * 0.18), cover);
                 }
             }
@@ -222,9 +238,20 @@ struct SkinOut {
     @location(2) normal: vec3<f32>,
 };
 
-fn height(p: vec2<f32>, side: f32) -> f32 {
+/// Part du sol suivant, à une distance donnée.
+fn passed(run: f32) -> f32 {
+    return smoothstep(g.trip.y - g.trip.w * 0.5, g.trip.y + g.trip.w * 0.5, run);
+}
+
+fn height(p: vec2<f32>, side: f32, k: f32) -> f32 {
+    if k <= 0.0 { return height_of(p, side, i32(g.size.z)); }
+    if k >= 1.0 { return height_of(p, side, i32(g.trip.x)); }
+    return mix(height_of(p, side, i32(g.size.z)), height_of(p, side, i32(g.trip.x)), k);
+}
+
+fn height_of(p: vec2<f32>, side: f32, place: i32) -> f32 {
     let far = smoothstep(9.0, 75.0, abs(side));
-    switch i32(g.size.z) {
+    switch place {
         case NEON: { return pow(noise(p * 0.035), 2.0) * 60.0 * far * far; }
         case OCEAN: { return (sin(p.x * 0.16 + g.eye.w * 0.9) + sin(p.y * 0.21 + g.eye.w * 1.2)) * 0.35; }
         case PEAKS: { return (pow(fbm(p * 0.013), 1.6) * 150.0 + noise(p * 0.12) * 3.0) * far - 2.0; }
@@ -239,14 +266,32 @@ fn height(p: vec2<f32>, side: f32) -> f32 {
 fn vs_ground(v: Skin) -> SkinOut {
     var at = v.at;
     let e = 1.5;
-    let h = height(at.xz, v.side);
-    let n = vec3(h - height(at.xz + vec2(e, 0.0), v.side), e, h - height(at.xz + vec2(0.0, e), v.side));
+    let k = passed(v.run);
+    let h = height(at.xz, v.side, k);
+    let n = vec3(h - height(at.xz + vec2(e, 0.0), v.side, k), e, h - height(at.xz + vec2(0.0, e), v.side, k));
     at.y += h;
     return SkinOut(g.view * vec4(at, 1.0), at, vec4(v.side, v.run, v.heat, h), normalize(n));
 }
 
 @fragment
 fn fs_ground(v: SkinOut) -> @location(0) vec4<f32> {
+    let lines = max(fwidth(v.track.xy / 7.0), vec2(0.0001));
+    let k = passed(v.track.y);
+    // Un sol gagne sur l'autre par plaques ; vers l'espace, il se défait.
+    let edge = smoothstep(0.0, 0.22, k * 1.22 - noise(v.at.xz * 0.055) * 0.72 - noise(v.at.xz * 0.23) * 0.28);
+    let a = i32(g.size.z);
+    let b = i32(g.trip.x);
+    if (a == SPACE && edge < 0.5) || (b == SPACE && edge >= 0.5 && k > 0.0) { discard; }
+    var c = vec3(0.0);
+    if edge < 1.0 && a != SPACE { c = ground_of(v, a, g.soil.rgb, g.soil2.rgb, lines); }
+    if edge > 0.0 && b != SPACE {
+        let d = ground_of(v, b, g.next.rgb, g.next2.rgb, lines);
+        c = mix(c, d, select(edge, 1.0, a == SPACE));
+    }
+    return vec4(fogged(c, v.at), 1.0);
+}
+
+fn ground_of(v: SkinOut, place: i32, soil: vec3<f32>, soil2: vec3<f32>, lines: vec2<f32>) -> vec3<f32> {
     let n = normalize(v.normal);
     let p = v.at.xz;
     let look = normalize(v.at - g.eye.xyz);
@@ -254,13 +299,13 @@ fn fs_ground(v: SkinOut) -> @location(0) vec4<f32> {
     let light = g.sun.rgb * sun + mix(g.low.rgb, g.high.rgb, 0.5 + 0.5 * n.y) * g.sun_dir.w;
     let away = length(v.at - g.eye.xyz);
     let fine = clamp(1.0 - away / 170.0, 0.0, 1.0);
-    var c = g.soil.rgb;
-    switch i32(g.size.z) {
+    var c = soil;
+    switch place {
         case NEON: {
-            let q = abs(fract(vec2(v.track.x, v.track.y) / 7.0 - 0.5) - 0.5) / max(fwidth(vec2(v.track.x, v.track.y) / 7.0), vec2(0.0001));
+            let q = abs(fract(vec2(v.track.x, v.track.y) / 7.0 - 0.5) - 0.5) / lines;
             let line = 1.0 - min(min(q.x, q.y) / 1.4, 1.0);
             let wave = 0.5 + 0.5 * sin(v.track.y * 0.05 - g.eye.w * 4.0);
-            c = g.soil.rgb + g.soil2.rgb * line * (0.55 + g.music.x * 1.3 * wave) + g.soil2.rgb * v.track.w * 0.006;
+            c = soil + soil2 * line * (0.55 + g.music.x * 1.3 * wave) + soil2 * v.track.w * 0.006;
         }
         case OCEAN: {
             let a = noise(p * 0.55 + g.eye.w * 0.55);
@@ -268,39 +313,39 @@ fn fs_ground(v: SkinOut) -> @location(0) vec4<f32> {
             let w = normalize(vec3((a - 0.5) * (0.12 + 0.5 * fine), 1.0, (b - 0.5) * (0.12 + 0.5 * fine)));
             let back = reflect(look, w);
             let edge = 0.04 + 0.96 * pow(1.0 - max(dot(-look, w), 0.0), 4.0);
-            c = mix(mix(g.soil.rgb, g.soil2.rgb, a * b * 1.6), haze(vec3(back.x, abs(back.y), back.z)), edge);
+            c = mix(mix(soil, soil2, a * b * 1.6) * (1.0 - 0.72 * g.soil.w), haze(vec3(back.x, abs(back.y), back.z)), edge);
             c += g.sun.rgb * pow(max(dot(back, g.sun_dir.xyz), 0.0), 240.0) * 5.0;
-            c += vec3(0.5) * smoothstep(0.62, 0.8, a * b * 1.6 + fine * 0.05) * fine;
+            c += vec3(0.5) * smoothstep(0.62, 0.8, a * b * 1.6 + fine * 0.05) * fine * (1.0 - 0.8 * g.soil.w);
         }
         case CITY: {
             let q = abs(fract(p / 26.0) - 0.5) * 26.0;
             let street = smoothstep(9.3, 9.8, max(q.x, q.y));
             let lamp = pow(max(1.0 - length(fract(p / 13.0) - 0.5) * 3.0, 0.0), 2.0) * street;
-            c = mix(g.soil.rgb, g.soil2.rgb, street) + vec3(1.0, 0.55, 0.2) * lamp * 0.8;
+            c = mix(soil, soil2, street) + vec3(1.0, 0.55, 0.2) * lamp * 0.8;
         }
         case PEAKS: {
             let snow = smoothstep(0.62, 0.86, n.y + (noise(p * 0.35) - 0.5) * 0.25);
-            c = mix(g.soil2.rgb * (0.6 + noise(p * 0.7) * 0.6), g.soil.rgb, snow) * light;
+            c = mix(soil2 * (0.6 + noise(p * 0.7) * 0.6), soil, snow) * light;
         }
         case DESERT: {
             let ripple = sin((p.x + noise(p * 0.08) * 26.0) * 1.9) * 0.10 * fine;
-            c = mix(g.soil.rgb, g.soil2.rgb, noise(p * 0.05)) * light * (1.0 + ripple);
+            c = mix(soil, soil2, noise(p * 0.05)) * light * (1.0 + ripple);
         }
         case DEEP: {
             let a = noise(p * 0.32 + g.eye.w * 0.35);
             let b = noise(p * 0.41 - g.eye.w * 0.28 + 5.0);
             let web = pow(1.0 - abs(a - b), 14.0) * fine;
-            c = mix(g.soil.rgb, g.soil2.rgb, noise(p * 0.09)) * light + vec3(0.25, 0.75, 0.7) * web * (0.5 + g.music.x);
+            c = mix(soil, soil2, noise(p * 0.09)) * light + vec3(0.25, 0.75, 0.7) * web * (0.5 + g.music.x);
         }
         case VOLCANO: {
             let crack = 1.0 - smoothstep(0.0, 0.032, abs(fbm(p * 0.045) - 0.47));
             let flow = noise(p * 0.22 + g.eye.w * 0.3);
-            c = g.soil.rgb * (0.5 + noise(p * 0.6)) * light * 1.6;
+            c = soil * (0.5 + noise(p * 0.6)) * light * 1.6;
             c += mix(vec3(1.0, 0.10, 0.01), vec3(1.0, 0.62, 0.10), flow) * crack * (1.1 + g.music.x * 2.2);
         }
         default: {}
     }
-    return vec4(fogged(c, v.at), 1.0);
+    return c;
 }
 
 @vertex
@@ -322,8 +367,10 @@ fn fs_road(v: SkinOut) -> @location(0) vec4<f32> {
     let wave = exp(-pow((gap - (1.0 - g.music.w) * 70.0) / 9.0, 2.0)) * g.music.w;
     var c = vec3(0.012, 0.013, 0.02) + color * (0.035 + 0.05 * wave);
     c += haze(reflect(normalize(v.at - g.eye.xyz), normalize(v.normal))) * 0.10;
-    if x < 3.45 {
+    if x < g.high.w {
+        // Bords des trois voies ; au-delà, un bas-côté vide et plus sombre.
         let lanes = max(line(x - 1.12, 0.03, soft), line(x - 3.32, 0.04, soft));
+        c *= 1.0 - 0.45 * smoothstep(3.32, 3.6, x);
         let step = max(fwidth(v.track.w), 0.0005);
         let beat = abs(v.track.w - round(v.track.w)) / step;
         let bar = abs(v.track.w - round(v.track.w / 4.0) * 4.0) / step;

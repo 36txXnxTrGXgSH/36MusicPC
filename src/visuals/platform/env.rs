@@ -1,6 +1,7 @@
-//! Les huit environnements : ciel, plans lointains, sol et décors.
+//! Les dix environnements : ciel, plans lointains, sol et décors, à toute heure et par tous les temps.
 
-use super::art::{Canvas, INK, c};
+use super::art::{Canvas, INK, PLAIN, c};
+use crate::climate::{Place, Sky};
 use crate::mix;
 use egui::Color32;
 
@@ -14,10 +15,12 @@ pub enum Env {
     Castle,
     Sky,
     Beach,
+    City,
+    Gothic,
 }
 
 impl Env {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Meadow,
         Self::Cave,
         Self::Snow,
@@ -26,7 +29,41 @@ impl Env {
         Self::Castle,
         Self::Sky,
         Self::Beach,
+        Self::City,
+        Self::Gothic,
     ];
+
+    /// Décor d'un pays ; `turn` alterne ceux qui lui conviennent.
+    pub fn of(place: Place, turn: usize) -> Self {
+        let choice: &[Self] = match place {
+            Place::Country => &[Self::Meadow, Self::Desert, Self::Snow],
+            Place::Paradise => &[Self::Beach, Self::Sky],
+            Place::City => &[Self::City],
+            Place::Dark => &[Self::Woods, Self::Cave],
+            Place::Gothic => &[Self::Gothic, Self::Castle],
+        };
+        choice[turn % choice.len()]
+    }
+
+    /// Vrai sous le ciel : ni l'heure ni la pluie n'entrent dans la grotte ou le château.
+    pub fn open(self) -> bool {
+        !matches!(self, Self::Cave | Self::Castle)
+    }
+
+    /// Teinte que l'heure et le temps donnent aux couleurs de plein jour.
+    pub fn tint(self, sky: &Sky) -> [u16; 3] {
+        if !self.open() {
+            return PLAIN;
+        }
+        let (night, dusk) = (1.0 - sky.day(), sky.dusk());
+        let grey = sky.cloud * sky.day() * 0.22;
+        let light = [[0.40, 1.06, 0.94], [0.47, 0.82, 0.95], [0.70, 0.74, 1.0]];
+        light.map(|[dark, warm, cloudy]| {
+            let k = (1.0 + (warm - 1.0) * dusk) * (1.0 - night) + dark * night;
+            let k = k * (1.0 - grey * (2.0 - cloudy)) + 0.42 * sky.flash();
+            (k.clamp(0.0, 1.5) * 256.0) as u16
+        })
+    }
 }
 
 /// Couleurs du sol : bordure claire et foncée, terre et ses motifs, tuyaux.
@@ -47,14 +84,19 @@ pub fn soil(e: Env) -> Soil {
         Env::Castle => s(0xb8b8c8, 0x80809a, 0x6a6a82, 0x55556c, 0xc04848),
         Env::Sky => s(0xffffff, 0xd8e8ff, 0xf0f4ff, 0xc8dcf8, 0xffb050),
         Env::Beach => s(0xfff0b0, 0xf0c878, 0xe8b868, 0xd09c50, 0xff7a5a),
+        Env::City => s(0xc8ccd8, 0x8e93a6, 0x5e6174, 0x4a4c5e, 0xe05a50),
+        Env::Gothic => s(0x7c9a86, 0x4c6660, 0x554c66, 0x423a52, 0x7a5a9a),
     }
 }
 
-/// Ce qui bouge derrière : chemin parcouru, spectre, temps.
+const TAU64: f64 = std::f64::consts::TAU;
+
+/// Ce qui bouge derrière : chemin parcouru, spectre, temps, ciel.
 pub struct View<'a> {
-    pub scroll: f32,
+    pub scroll: f64,
     pub bands: &'a [f32],
     pub time: f32,
+    pub sky: Sky,
 }
 
 impl View<'_> {
@@ -76,7 +118,7 @@ fn pick(k: i64, salt: i64) -> f32 {
 }
 
 /// Rangée d'objets répétés à une vitesse donnée : appelle `f` avec le rang et la place à l'écran.
-fn along(w: i32, scroll: f32, speed: f32, every: i32, wide: i32, mut f: impl FnMut(i64, i32)) {
+fn along(w: i32, scroll: f64, speed: f64, every: i32, wide: i32, mut f: impl FnMut(i64, i32)) {
     let shift = (scroll * speed).round() as i64;
     let first = (shift - i64::from(wide)).div_euclid(i64::from(every));
     let last = (shift + i64::from(w + wide)).div_euclid(i64::from(every));
@@ -87,7 +129,7 @@ fn along(w: i32, scroll: f32, speed: f32, every: i32, wide: i32, mut f: impl FnM
 
 /// Relief continu : pour chaque colonne, la plus haute des bosses voisines.
 struct Hills {
-    speed: f32,
+    speed: f64,
     every: i32,
     base: i32,
     /// Hauteur au repos, part tirée au sort, part de musique.
@@ -142,13 +184,17 @@ fn cloud(cv: &mut Canvas, x: i32, y: i32, size: i32, color: Color32, edge: Color
     cv.rect(x - 15 * size / 8, y + 6 * size / 8, 31 * size / 8, 2, edge);
 }
 
-fn stars(cv: &mut Canvas, v: &View<'_>, many: i64, low: i32) {
-    for k in 0..many {
+fn stars(cv: &mut Canvas, v: &View<'_>, share: f32, low: i32) {
+    for k in 0..70 {
+        // Elles s'allument une à une quand le soir tombe.
+        if pick(k, 4) > share {
+            continue;
+        }
         let x = (pick(k, 5) * cv.w as f32) as i32;
         let y = (pick(k, 6) * low as f32) as i32;
-        let on = (v.time * (1.0 + pick(k, 7) * 2.0) + pick(k, 8) * 6.0).sin();
+        let on = (v.time * (1.0 + pick(k, 7) * 2.0) + pick(k, 8) * 6.0).sin() + v.level(k) * 0.4;
         cv.dot(x, y, if on > 0.2 { c(0xffffff) } else { c(0x9a9ad0) });
-        if on > 0.93 {
+        if on > 1.05 {
             for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 cv.dot(x + dx, y + dy, c(0xb8c8ff));
             }
@@ -156,9 +202,69 @@ fn stars(cv: &mut Canvas, v: &View<'_>, many: i64, low: i32) {
     }
 }
 
+/// Ciel de plein jour, porté à l'heure qu'il est, avec ses astres et sa foudre.
+fn heaven(cv: &mut Canvas, v: &View<'_>, top: u32, bottom: u32, base: i32) {
+    let (s, w) = (&v.sky, cv.w);
+    let (night, dusk) = (1.0 - s.day(), s.dusk());
+    let at_hour = |day: u32, dark: u32, warm: u32, grey: u32, k: f32| {
+        let c0 = mix(mix(c(day), c(dark), night), c(warm), dusk * k);
+        let c1 = mix(c0, mix(c(grey), c(0x14172a), night), s.cloud * s.cloud * 0.85);
+        mix(c1, c(0xb8c4f0), s.flash() * 0.55)
+    };
+    cv.glow(|cv| {
+        cv.sky(
+            at_hour(top, 0x0a0f2c, 0x6a4a98, 0x76869c, 0.75),
+            at_hour(bottom, 0x2a3468, 0xff9a58, 0xb4becb, 0.95),
+        );
+        let clear = 1.0 - s.cloud;
+        if night > 0.1 {
+            stars(cv, v, night * (0.15 + clear), base - 30);
+        }
+        let high = |up: f32, most: f32| base - 8 - (up * most * base as f32) as i32;
+        let x = |h: f32| w / 2 + (h * 1.5 * w as f32) as i32;
+        if s.high() > -0.3 && clear > 0.1 {
+            let (x, y) = (x(s.hour - 0.5), high(s.high(), 0.74));
+            let sun = mix(c(0xfff2a8), c(0xffa050), dusk);
+            let halo = mix(at_hour(top, 0x0a0f2c, 0x6a4a98, 0x76869c, 0.75), sun, 0.35 * clear);
+            cv.disc(x, y, 19 + (v.level(1) * 3.0) as i32, halo);
+            cv.disc(x, y, 14, sun);
+            cv.disc(x - 3, y - 4, 6, mix(sun, Color32::WHITE, 0.5));
+        }
+        if s.high() < 0.2 {
+            let (x, y) = (x((s.hour + 0.5).fract() - 0.5), high(-s.high(), 0.70));
+            let pale = mix(c(0xf8f0c8), c(0x6a7090), s.cloud * 0.7);
+            cv.disc(x, y, 14, pale);
+            cv.disc(x + 6, y - 4, 12, at_hour(top, 0x0a0f2c, 0x6a4a98, 0x76869c, 0.75));
+        }
+        // La foudre tombe derrière les reliefs.
+        if s.flash() > 0.05 {
+            let k = i64::from(s.bolt.0);
+            let mut x = (pick(k, 11) * w as f32) as i32;
+            for (n, y) in (0..base).step_by(9).enumerate() {
+                let next = x + ((pick(k * 64 + n as i64, 12) - 0.5) * 22.0) as i32;
+                for j in 0..9 {
+                    let at = x + (next - x) * j / 9;
+                    cv.rect(at - 1, y + j, 3, 1, c(0xc8d4ff));
+                    cv.dot(at, y + j, c(0xffffff));
+                }
+                if n == 5 {
+                    for j in 0..34 {
+                        cv.rect(next + j * 2 / 3, y + j, 2, 1, c(0xa8b8f0));
+                    }
+                }
+                x = next;
+            }
+        }
+    });
+}
+
 fn clouds(cv: &mut Canvas, v: &View<'_>, color: Color32, edge: Color32) {
     let w = cv.w;
-    along(w, v.scroll + v.time * 24.0, 0.08, 92, 40, |k, x| {
+    along(w, v.scroll + f64::from(v.time) * 24.0, 0.08, 92, 40, |k, x| {
+        // Ils se multiplient quand le temps se couvre.
+        if pick(k, 13) > 0.45 + v.sky.cloud * 0.6 {
+            return;
+        }
         let y = 18 + (pick(k, 9) * 46.0) as i32;
         cloud(cv, x, y, 6 + (pick(k, 10) * 5.0) as i32, color, edge);
     });
@@ -168,9 +274,11 @@ fn clouds(cv: &mut Canvas, v: &View<'_>, color: Color32, edge: Color32) {
 pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
     let (w, h) = (cv.w, cv.h);
     let base = h - ground;
+    cv.tint = e.tint(&v.sky);
+    let night = 1.0 - v.sky.day();
     match e {
         Env::Meadow => {
-            cv.sky(c(0x3f8ff0), c(0xb8ecff));
+            heaven(cv, v, 0x3f8ff0, 0xb8ecff, base);
             clouds(cv, v, c(0xffffff), c(0x9cc8f0));
             let far = [46.0, 34.0, 34.0];
             hills(
@@ -250,7 +358,7 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
             });
         }
         Env::Snow => {
-            cv.sky(c(0x5a78c8), c(0xdce8ff));
+            heaven(cv, v, 0x5a78c8, 0xdce8ff, base);
             let far = [70.0, 44.0, 18.0];
             hills(
                 cv,
@@ -288,11 +396,7 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
             });
         }
         Env::Woods => {
-            cv.sky(c(0x0c1238), c(0x35407c));
-            stars(cv, v, 60, h / 2);
-            let (mx, my) = (w * 3 / 4, 38);
-            cv.disc(mx, my, 17, c(0xf8f0c8));
-            cv.disc(mx + 6, my - 4, 14, mix(c(0x0c1238), c(0x35407c), 0.2));
+            heaven(cv, v, 0x6fa8a8, 0xd8ecc8, base);
             let far = [44.0, 30.0, 30.0];
             hills(
                 cv,
@@ -303,31 +407,32 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
                     base: base + 6,
                     tall: far,
                     sharp: false,
-                    fill: c(0x222c5e),
-                    pale: c(0x303c74),
+                    fill: c(0x5c9a90),
+                    pale: c(0x78b8a0),
                     stripes: false,
                 },
             );
             along(w, v.scroll, 0.30, 39, 26, |k, x| {
                 let wide = 5 + (pick(k, 1) * 5.0) as i32;
-                cv.rect(x - wide / 2 - 1, 0, wide + 2, base + 8, c(0x141a3c));
-                cv.rect(x - wide / 2, 0, wide, base + 8, c(0x2a2a52));
+                cv.rect(x - wide / 2 - 1, 0, wide + 2, base + 8, c(0x2c2838));
+                cv.rect(x - wide / 2, 0, wide, base + 8, c(0x5c4c50));
                 let y = (pick(k, 2) * 26.0) as i32;
-                cv.disc(x, y, 21, c(0x1c3a50));
-                cv.disc(x - 5, y - 4, 13, c(0x26506a));
+                cv.disc(x, y, 21, c(0x2c6858));
+                cv.disc(x - 5, y - 4, 13, c(0x46906c));
             });
-            // Lucioles.
-            along(w, v.scroll, 0.5, 29, 8, |k, x| {
-                let y =
-                    base - 12 - (pick(k, 3) * 74.0) as i32 + ((v.time * 1.4 + k as f32).sin() * 7.0) as i32;
-                if (v.time * 1.9 + k as f32 * 1.3).sin() > -0.2 {
-                    cv.disc(x, y, 1 + i32::from(v.level(k) > 0.6), c(0xe8ff80));
-                }
+            // Lucioles, dès que le jour baisse.
+            cv.glow(|cv| {
+                along(w, v.scroll, 0.5, 29, 8, |k, x| {
+                    let y = base - 12 - (pick(k, 3) * 74.0) as i32
+                        + ((v.time * 1.4 + k as f32).sin() * 7.0) as i32;
+                    if pick(k, 14) < night && (v.time * 1.9 + k as f32 * 1.3).sin() > -0.2 {
+                        cv.disc(x, y, 1 + i32::from(v.level(k) > 0.6), c(0xe8ff80));
+                    }
+                })
             });
         }
         Env::Desert => {
-            cv.sky(c(0xf08a4a), c(0xffe0a0));
-            cv.disc(w / 3, 56, 20, c(0xfff4c8));
+            heaven(cv, v, 0xf0a868, 0xffe8b8, base);
             let far = [30.0, 40.0, 30.0];
             hills(
                 cv,
@@ -366,11 +471,11 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
         }
         Env::Castle => {
             cv.rect(0, 0, w, h, c(0x2c2438));
-            let shift = (v.scroll * 0.35).round() as i64;
+            let shift = (v.scroll * 0.35).round();
             for y in (0..h).step_by(12) {
                 cv.rect(0, y, w, 1, c(0x211a2c));
                 let odd = i64::from(y / 12 % 2) * 14;
-                along(w, shift as f32 + odd as f32, 1.0, 28, 2, |k, x| {
+                along(w, shift + odd as f64, 1.0, 28, 2, |k, x| {
                     cv.rect(x, y, 1, 12, c(0x211a2c));
                     if pick(k * 31 + i64::from(y), 2) < 0.12 {
                         cv.rect(x + 1, y + 1, 27, 11, c(0x352c44));
@@ -408,8 +513,7 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
             });
         }
         Env::Sky => {
-            cv.sky(c(0x6a5fd8), c(0xffc0d8));
-            stars(cv, v, 26, h / 3);
+            heaven(cv, v, 0x6a7fe8, 0xffd0e0, base);
             // Arc-en-ciel, une bande de spectre par couleur.
             let colors = [0xff7a8a, 0xffb86a, 0xffec80, 0x8ae89a, 0x7ac0ff, 0xb898ff];
             for (i, color) in colors.into_iter().enumerate() {
@@ -426,9 +530,8 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
             }
         }
         Env::Beach => {
-            cv.sky(c(0x38a8f0), c(0xd8f8ff));
+            heaven(cv, v, 0x38a8f0, 0xd8f8ff, base);
             clouds(cv, v, c(0xffffff), c(0xa8d8f0));
-            cv.disc(w * 4 / 5, 34, 14, c(0xfff0a0));
             let sea = base - 38;
             cv.rect(0, sea, w, h - sea, c(0x2890d0));
             along(w, v.scroll, 0.06, 210, 60, |k, x| {
@@ -443,8 +546,8 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
                 let y = sea + 3 + row * 6;
                 let color = mix(c(0x2890d0), c(0x60d8e0), row as f32 / 6.0);
                 for x in 0..w {
-                    let at = (x as f32 + v.scroll * (0.08 + row as f32 * 0.05)) * 0.09
-                        + v.time * (1.0 + row as f32 * 0.2);
+                    let run = (v.scroll * (0.08 + f64::from(row) * 0.05)) % (TAU64 / 0.09);
+                    let at = (x as f32 + run as f32) * 0.09 + v.time * (1.0 + row as f32 * 0.2);
                     let up = (at.sin() * (1.5 + v.level(i64::from(row)) * 4.0)) as i32;
                     cv.rect(x, y + up, 1, 7, color);
                     if at.sin() > 0.72 {
@@ -464,7 +567,193 @@ pub fn backdrop(cv: &mut Canvas, e: Env, v: &View<'_>, ground: i32) {
                 }
             });
         }
+        Env::City => {
+            heaven(cv, v, 0x5aa8ec, 0xf4dcc8, base);
+            clouds(cv, v, c(0xffffff), c(0xb0c4dc));
+            // Tours au loin, plus hautes quand leur bande monte.
+            along(w, v.scroll, 0.10, 34, 30, |k, x| {
+                let tall = 46 + (pick(k, 1) * 62.0) as i32 + (v.level(k) * 14.0) as i32;
+                let wide = 22 + (pick(k, 2) * 12.0) as i32;
+                let y = base + 8 - tall;
+                cv.rect(x, y, wide, tall, c(0x8fa4c4));
+                cv.rect(x, y, 2, tall, c(0xb0c2dc));
+                if pick(k, 3) > 0.6 {
+                    cv.rect(x + wide / 2, y - 9, 1, 9, c(0x8fa4c4));
+                    if (v.time * 1.5 + k as f32).sin() > 0.0 {
+                        cv.glow(|cv| cv.rect(x + wide / 2 - 1, y - 10, 2, 2, c(0xff5050)));
+                    }
+                }
+                panes(cv, v, k * 97, [x + 4, y + 5, wide - 6, tall - 12], [4, 6, 2, 3], c(0x7c92b4), night);
+            });
+            cv.rect(0, base + 8, w, ground, c(0x5a5e70));
+            // Immeubles de la rue : briques, enseignes et réservoirs.
+            along(w, v.scroll, 0.34, 76, 74, |k, x| {
+                let tall = 58 + (pick(k, 4) * 56.0) as i32;
+                let wide = 52 + (pick(k, 5) * 22.0) as i32;
+                let y = base + 8 - tall;
+                let wall = [c(0xb0685a), c(0x7a86a8), c(0xc89a6a), c(0x8a6a90)][(pick(k, 6) * 3.99) as usize];
+                cv.frame(x, y, wide, tall + 2, wall);
+                cv.rect(x - 2, y - 3, wide + 4, 5, INK);
+                cv.rect(x - 1, y - 2, wide + 2, 3, mix(wall, Color32::WHITE, 0.35));
+                panes(
+                    cv,
+                    v,
+                    k * 131 + 7,
+                    [x + 7, y + 9, wide - 12, tall - 28],
+                    [11, 15, 7, 9],
+                    c(0x3c4a68),
+                    night,
+                );
+                if pick(k, 7) < 0.4 {
+                    cv.frame(x + 9, y - 19, 15, 14, c(0x9a6a48));
+                    cv.rect(x + 7, y - 21, 19, 3, INK);
+                    cv.rect(x + 11, y - 5, 2, 3, INK);
+                    cv.rect(x + 20, y - 5, 2, 3, INK);
+                } else {
+                    // Enseigne : elle bat avec sa bande.
+                    let on = v.level(k + 2) > 0.32;
+                    let neon = [c(0xff4f9a), c(0x40e0ff), c(0xffd040)][(pick(k, 8) * 2.99) as usize];
+                    let color = if on { neon } else { mix(neon, INK, 0.62) };
+                    cv.frame(x + wide - 13, y + 8, 11, 34, c(0x26223a));
+                    cv.glow(|cv| {
+                        for j in 0..4 {
+                            let long = 3 + (pick(k * 5 + j, 9) * 4.9) as i32;
+                            cv.rect(x + wide - 11, y + 11 + j as i32 * 8, long, 4, color);
+                        }
+                    });
+                }
+                // Boutique au pied.
+                cv.frame(x + 4, base - 6, wide - 8, 14, c(0x4a4460));
+                let light = mix(c(0x9ab8d0), c(0xffd890), night);
+                cv.glow(|cv| cv.rect(x + 6, base - 4, wide - 12, 9, mix(light, INK, 0.15 * (1.0 - night))));
+                for i in 0..(wide - 8) / 6 {
+                    cv.rect(x + 4 + i * 6, base - 10, 6, 5, if i % 2 == 0 { c(0xf0f0f0) } else { wall });
+                }
+            });
+        }
+        Env::Gothic => {
+            heaven(cv, v, 0x7a78a4, 0xd8c4cc, base);
+            clouds(cv, v, c(0xb8b0c8), c(0x8c86a4));
+            // Cathédrales au loin : tours, flèches et rosaces.
+            along(w, v.scroll, 0.11, 88, 80, |k, x| {
+                let tall = 44 + (pick(k, 1) * 30.0) as i32 + (v.level(k) * 10.0) as i32;
+                let (far, pale) = (c(0x6a6488), c(0x8880a8));
+                cv.rect(x + 12, base + 8 - tall * 2 / 3, 52, tall, far);
+                for (dx, more, half) in [(8, 0, 7), (36, 26, 5), (66, 6, 7)] {
+                    let y = base + 8 - tall - more;
+                    cv.rect(x + dx - half, y, half * 2 + 1, tall + more, far);
+                    cv.rect(x + dx - half, y, 2, tall + more, pale);
+                    for j in 0..26 {
+                        cv.rect(x + dx - half * j / 26, y - 26 + j, half * j / 26 * 2 + 1, 1, far);
+                    }
+                    cv.rect(x + dx, y - 31, 1, 6, far);
+                    cv.rect(x + dx - 2, y - 29, 5, 1, far);
+                }
+                let y = base - 6 - tall * 2 / 5;
+                let hue = [c(0xff8a5a), c(0x8ac0ff), c(0xe08aff)][(pick(k, 2) * 2.99) as usize];
+                cv.glow(|cv| {
+                    cv.disc(x + 36, y, 5, mix(hue, INK, 0.55 - v.level(k + 1) * 0.5));
+                    cv.rect(x + 36, y - 5, 1, 11, INK);
+                    cv.rect(x + 31, y, 11, 1, INK);
+                });
+            });
+            let near = [24.0, 30.0, 36.0];
+            hills(
+                cv,
+                v,
+                &Hills {
+                    speed: 0.28,
+                    every: 88,
+                    base: base + 8,
+                    tall: near,
+                    sharp: false,
+                    fill: c(0x5a6e70),
+                    pale: c(0x7c9488),
+                    stripes: false,
+                },
+            );
+            // Grille du cimetière, stèles et arbres nus.
+            along(w, v.scroll, 0.40, 9, 9, |k, x| {
+                let y = base - 40 + (k.rem_euclid(5) == 0) as i32 * -4;
+                cv.rect(x, y, 2, base - y, c(0x1c1828));
+                cv.rect(x - 1, y - 2, 4, 2, c(0x1c1828));
+                cv.rect(x, y - 4, 2, 2, c(0x1c1828));
+            });
+            cv.rect(0, base - 34, w, 2, c(0x1c1828));
+            cv.rect(0, base - 18, w, 2, c(0x1c1828));
+            along(w, v.scroll, 0.40, 113, 40, |k, x| {
+                if pick(k, 3) < 0.7 {
+                    bare(cv, x, base - 12, 62 + (pick(k, 4) * 26.0) as i32, pick(k, 5) < 0.5);
+                }
+            });
+            // Brume au ras du sol.
+            for row in 0..5 {
+                let y = base - 30 + row * 6;
+                along(
+                    w,
+                    v.scroll + f64::from(v.time) * (9.0 + f64::from(row) * 3.0),
+                    0.45,
+                    57,
+                    50,
+                    |k, x| {
+                        let long = 22 + (pick(k + i64::from(row) * 71, 6) * 30.0) as i32;
+                        for i in (0..long).step_by(2) {
+                            cv.dot(x + i + row % 2, y, c(0xc8c0d8));
+                        }
+                    },
+                );
+            }
+        }
     }
+    cv.tint = PLAIN;
+}
+
+/// Fenêtres d'un immeuble : `area` en place et taille, `grid` leur pas puis leur taille. Le soir elles
+/// s'allument une à une, et suivent chacune leur bande.
+fn panes(
+    cv: &mut Canvas,
+    v: &View<'_>,
+    seed: i64,
+    area: [i32; 4],
+    grid: [i32; 4],
+    glass: Color32,
+    night: f32,
+) {
+    let [x, y, w, h] = area;
+    let [dx, dy, pw, ph] = grid;
+    for (j, sy) in (y..y + h - ph + 1).step_by(dy as usize).enumerate() {
+        for (i, sx) in (x..x + w - pw + 1).step_by(dx as usize).enumerate() {
+            let k = seed * 64 + j as i64 * 16 + i as i64;
+            let on = pick(k, 21) < night * 0.72 && v.level(k) > 0.20 * pick(k, 22);
+            if on {
+                let color = [c(0xffd070), c(0xffb050), c(0x9ad8ff), c(0xff9ac0)]
+                    [(pick(k, 23).powi(2) * 3.99) as usize];
+                cv.glow(|cv| cv.rect(sx, sy, pw, ph, color));
+            } else {
+                cv.rect(sx, sy, pw, ph, glass);
+                if pw > 4 {
+                    cv.rect(sx, sy, pw, 1, INK);
+                    cv.rect(sx + 1, sy + 2, 1, ph - 4, mix(glass, Color32::WHITE, 0.4));
+                }
+            }
+        }
+    }
+}
+
+/// Arbre nu et tordu.
+fn bare(cv: &mut Canvas, x: i32, y: i32, tall: i32, flip: bool) {
+    let side = if flip { -1 } else { 1 };
+    let mut limb = |x: i32, y: i32, dx: f32, long: i32, thick: i32| {
+        for j in 0..long {
+            let bend = dx * j as f32 + (j as f32 * 0.21).sin() * 1.6;
+            let wide = (thick * (long - j) / long).max(1);
+            cv.rect(x + bend as i32 * side - wide / 2, y - j, wide, 1, c(0x2c2438));
+        }
+    };
+    limb(x, y, 0.06, tall, 7);
+    limb(x + 2 * side, y - tall * 2 / 5, 0.85, tall * 2 / 5, 4);
+    limb(x + 2 * side, y - tall / 2, -0.80, tall * 2 / 5, 4);
+    limb(x + 3 * side, y - tall * 3 / 4, 0.62, tall / 3, 3);
 }
 
 fn arc(cv: &mut Canvas, x: i32, y: i32, r: i32, thick: i32, color: Color32) {
@@ -525,8 +814,8 @@ fn palm(cv: &mut Canvas, x: i32, y: i32, tall: i32, sway: f32) {
     cv.disc(tx + 3, ty + 3, 2, c(0x7a4a28));
 }
 
-/// Petit décor posé sur le sol, derrière le héros.
-pub fn prop(cv: &mut Canvas, e: Env, k: i64, x: i32, y: i32, sway: f32) {
+/// Petit décor posé sur le sol, derrière le héros. `sway` : balancement en mesure ; `night` : 0 à 1.
+pub fn prop(cv: &mut Canvas, e: Env, k: i64, x: i32, y: i32, sway: f32, night: f32) {
     let r = pick(k, 21);
     let bend = (sway * 2.0) as i32;
     match e {
@@ -597,26 +886,98 @@ pub fn prop(cv: &mut Canvas, e: Env, k: i64, x: i32, y: i32, sway: f32) {
                 }
             }
         }
+        Env::City if r < 0.55 => {
+            // Réverbère : il s'allume le soir et bat un peu.
+            cv.rect(x - 1, y - 46, 3, 46, INK);
+            cv.rect(x - 3, y - 4, 7, 4, INK);
+            cv.rect(x - 1, y - 47, 14, 2, INK);
+            let on = c(0xffe8a0);
+            cv.glow(|cv| {
+                if night > 0.3 {
+                    for j in 0..42 {
+                        let half = 3 + j / 3;
+                        for i in -half..=half {
+                            let k = 0.42 * (1.0 - j as f32 / 60.0) * (1.0 - (i as f32 / half as f32).powi(2));
+                            cv.shine(x + 11 + i, y - 43 + j, on, k * (night * 1.4 - 0.4));
+                        }
+                    }
+                }
+                cv.rect(x + 8, y - 46, 6, 3, if night > 0.3 { on } else { c(0xd8dce8) });
+            });
+        }
+        Env::City => {
+            // Borne d'incendie.
+            cv.frame(x - 4, y - 13, 9, 13, c(0xe04848));
+            cv.frame(x - 6, y - 10, 13, 5, c(0xf07060));
+            cv.frame(x - 3, y - 16, 7, 4, c(0xe04848));
+        }
+        Env::Gothic => {
+            if r < 0.6 {
+                cv.disc(x, y - 14, 8, INK);
+                cv.rect(x - 8, y - 14, 17, 14, INK);
+                cv.disc(x, y - 14, 7, c(0x9c98ac));
+                cv.rect(x - 7, y - 14, 15, 14, c(0x9c98ac));
+                cv.rect(x - 7, y - 14, 2, 14, c(0xc0bcd0));
+                cv.rect(x, y - 18, 1, 9, c(0x5a5670));
+                cv.rect(x - 2, y - 16, 5, 1, c(0x5a5670));
+            } else {
+                cv.frame(x - 2, y - 24, 5, 24, c(0x9c98ac));
+                cv.frame(x - 8, y - 19, 17, 5, c(0x9c98ac));
+            }
+            // Bougie : sa flamme danse.
+            let up = (sway * 1.6) as i32;
+            cv.rect(x + 10, y - 5, 3, 5, c(0xf0e8d8));
+            cv.glow(|cv| {
+                cv.disc(x + 11, y - 8, 2, c(0xff9a30));
+                cv.rect(x + 11, y - 11 - up.abs(), 1, 3 + up.abs(), c(0xffe890));
+            });
+        }
     }
 }
 
-/// Neige, feuilles, bulles : ce qui flotte devant.
-pub fn drift(cv: &mut Canvas, e: Env, v: &View<'_>) {
-    let (many, color, fall, slide) = match e {
-        Env::Snow => (60, c(0xffffff), 26.0, 10.0),
-        Env::Woods => (12, c(0x6fd0a0), 12.0, 14.0),
-        Env::Desert => (18, c(0xffe8b0), 3.0, 46.0),
-        Env::Castle => (16, c(0xff9040), -20.0, 6.0),
-        Env::Meadow => (10, c(0xffc0d8), 11.0, 16.0),
-        _ => return,
-    };
+/// Neige, feuilles, braises et pluie : ce qui flotte devant. `env` donne le décor d'une colonne.
+pub fn drift(cv: &mut Canvas, v: &View<'_>, env: impl Fn(i32) -> Env) {
     let (w, h) = (cv.w as f32, cv.h as f32);
-    for k in 0..many {
+    let run = |speed: f32| (v.scroll * f64::from(speed)).rem_euclid(f64::from(w)) as f32;
+    for k in 0..60 {
         let depth = 0.6 + pick(k, 31) * 0.8;
-        let x = pick(k, 32) * w - v.scroll * 0.7 * depth - v.time * slide * depth
-            + (v.time + k as f32).sin() * 5.0;
+        // Chaque grain suit le vent du décor où il se trouve.
+        let here = env((pick(k, 32) * w) as i32);
+        let (many, color, fall, slide) = match here {
+            Env::Snow => (60, c(0xffffff), 26.0, 10.0),
+            Env::Woods => (12, c(0x6fd0a0), 12.0, 14.0),
+            Env::Desert => (18, c(0xffe8b0), 3.0, 46.0),
+            Env::Castle => (16, c(0xff9040), -20.0, 6.0),
+            Env::Meadow => (10, c(0xffc0d8), 11.0, 16.0),
+            Env::Gothic => (9, c(0xb090e0), -7.0, 9.0),
+            _ => continue,
+        };
+        if k >= many {
+            continue;
+        }
+        let x = pick(k, 32) * w - run(0.7 * depth) - v.time * slide * depth + (v.time + k as f32).sin() * 5.0;
         let y = pick(k, 33) * h + v.time * fall * depth;
         let (x, y) = (x.rem_euclid(w) as i32, y.rem_euclid(h) as i32);
         cv.rect(x, y, 1 + i32::from(depth > 1.0), 1 + i32::from(depth > 1.0), color);
+    }
+    // Pluie : des traits penchés par la course ; dans la neige, des flocons de plus.
+    let drops = (v.sky.rain * w * 0.36) as i64;
+    let wet = mix(c(0x5a6a98), c(0xb8d0f0), v.sky.day() + v.sky.flash());
+    for k in 0..drops {
+        let depth = 0.7 + pick(k, 35) * 0.6;
+        let y = (pick(k, 36) * h + v.time * 330.0 * depth).rem_euclid(h);
+        let x = (pick(k, 37) * w - run(0.9 * depth) - v.time * 40.0 - y * 0.25).rem_euclid(w);
+        match env(x as i32) {
+            Env::Snow => {
+                let y = (pick(k, 36) * h + v.time * 60.0 * depth).rem_euclid(h);
+                cv.rect(x as i32, y as i32, 2, 2, c(0xffffff));
+            }
+            e if e.open() => {
+                for j in 0..(3.0 + depth * 4.0) as i32 {
+                    cv.dot(x as i32 - j / 4, y as i32 + j, wet);
+                }
+            }
+            _ => {}
+        }
     }
 }

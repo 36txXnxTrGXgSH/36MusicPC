@@ -10,7 +10,9 @@ targets = ["x86_64-pc-windows-msvc"]
 yanked = "deny"
 
 [licenses]
-# Licences permissives, et MPL-2.0 (Symphonia) : sources publiées sur crates.io, non modifiées.
+# Licences permissives, et MPL-2.0 (Symphonia, nucleo-matcher) : sources publiées sur crates.io, non modifiées.
+# Nos propres crates sont propriétaires et non publiés sur crates.io.
+private = { ignore = true }
 allow = [
     "MIT",
     "Apache-2.0",

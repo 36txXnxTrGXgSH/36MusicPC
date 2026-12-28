@@ -5,8 +5,8 @@ use crate::subject::{self, Field};
 use crate::{mix, pictures};
 use egui::Color32;
 use image::RgbaImage;
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub struct Photo {
@@ -56,6 +56,99 @@ impl Photo {
     pub fn aspect(&self) -> f32 {
         self.levels[0].width() as f32 / self.levels[0].height() as f32
     }
+}
+
+/// Vignettes d'une pile, et leur côté.
+pub const PILE: u32 = 16;
+pub const TILE: u32 = 1024;
+
+/// Une vignette carrée et ses réductions, avec sa place dans la pile.
+type Square = (u32, Vec<RgbaImage>);
+
+/// Vignettes du dossier, pour les effets qui montrent plusieurs images à la fois. Elles ne vivent
+/// que sur la carte graphique : une fois envoyées, elles ne prennent plus de mémoire ici.
+#[derive(Default)]
+pub struct Pile {
+    pub id: u64,
+    waiting: Mutex<Vec<Square>>,
+    ready: AtomicU32,
+    lost: AtomicBool,
+}
+
+impl Pile {
+    /// Lit seize images réparties dans le dossier, à partir de la `first`. La lecture s'arrête
+    /// d'elle-même quand la pile n'est plus utilisée.
+    pub fn open(files: &[PathBuf], first: usize) -> Arc<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let pile = Arc::new(Self { id: NEXT.fetch_add(1, Ordering::Relaxed), ..Default::default() });
+        let step = (files.len() / PILE as usize).max(1);
+        let list: Vec<_> =
+            files.iter().cycle().skip(first).step_by(step).take(files.len()).cloned().collect();
+        let weak = Arc::downgrade(&pile);
+        std::thread::spawn(move || {
+            let mut found = 0;
+            // Un dossier de moins de seize images les répète.
+            for path in list.iter().cycle().take(list.len().max(PILE as usize) * 2) {
+                let Some(pile) = weak.upgrade().filter(|_| found < PILE) else { return };
+                if let Some(img) = pictures::load(path, TILE * 2) {
+                    pile.add(found, &flatten(img));
+                    found += 1;
+                    pile.ready.store(found, Ordering::Release);
+                }
+            }
+        });
+        pile
+    }
+
+    fn add(&self, place: u32, img: &RgbaImage) {
+        let small = square(img);
+        self.waiting.lock().unwrap_or_else(|e| e.into_inner()).push((place, small));
+    }
+
+    /// Une image qui vient de quitter l'écran remplace une vignette.
+    pub fn renew(self: &Arc<Self>, place: u32, photo: Arc<Photo>) {
+        if self.ready() == PILE {
+            let pile = self.clone();
+            std::thread::spawn(move || {
+                let big = |l: &&RgbaImage| l.width().min(l.height()) >= TILE;
+                let level = photo.levels.iter().rev().find(big).unwrap_or(&photo.levels[0]);
+                pile.add(place % PILE, level);
+            });
+        }
+    }
+
+    pub fn ready(&self) -> u32 {
+        self.ready.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn take(&self) -> Vec<Square> {
+        std::mem::take(&mut *self.waiting.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// La carte graphique n'a plus ces vignettes : il faut une nouvelle pile.
+    pub(crate) fn lose(&self) {
+        self.lost.store(true, Ordering::Release);
+    }
+
+    pub fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
+    }
+}
+
+/// Le milieu d'une image, carré, et ses réductions. Une image en hauteur est prise un peu plus
+/// haut : les visages y sont.
+fn square(img: &RgbaImage) -> Vec<RgbaImage> {
+    let (w, h) = img.dimensions();
+    let side = w.min(h).max(1);
+    let part = image::imageops::crop_imm(img, (w - side) / 2, (h - side) / 3, side, side).to_image();
+    let kind = image::imageops::FilterType::Triangle;
+    let mut levels = levels(image::imageops::resize(&part, TILE, TILE, kind));
+    // Tous les niveaux jusqu'au point unique : la texture les attend.
+    while levels.last().is_some_and(|l| l.width() > 1) {
+        let last = &levels[levels.len() - 1];
+        levels.push(image::imageops::thumbnail(last, last.width() / 2, last.height() / 2));
+    }
+    levels
 }
 
 /// Une image détourée se pose sur un fond sombre.
@@ -118,6 +211,40 @@ mod tests {
         assert!(p.levels.len() >= 4 && p.levels[1].dimensions() == (200, 50));
         assert!(pair(p.dominant)[0].g() > 200);
         assert!(p.step(9.0).is_none());
+    }
+
+    #[test]
+    fn a_pile_fills_itself_from_a_small_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let files: Vec<PathBuf> = (0..3u8)
+            .map(|i| {
+                let path = d.path().join(format!("{i}.png"));
+                RgbaImage::from_pixel(60, 90, image::Rgba([i * 90, 40, 20, 255])).save(&path).unwrap();
+                path
+            })
+            .chain([d.path().join("absente.png")])
+            .collect();
+        let pile = Pile::open(&files, 1);
+        let mut got = Vec::new();
+        for _ in 0..4000 {
+            got.extend(pile.take());
+            if pile.ready() == PILE {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        got.extend(pile.take());
+        assert_eq!(got.iter().map(|g| g.0).collect::<Vec<_>>(), (0..PILE).collect::<Vec<_>>());
+        assert!(got.iter().all(|g| g.1.len() == 11 && g.1[0].dimensions() == (TILE, TILE)));
+        let reds: std::collections::BTreeSet<u8> = got.iter().map(|g| g.1[0].get_pixel(9, 9)[0]).collect();
+        assert_eq!(reds.len(), 3);
+        // Une fois prises, les vignettes ne restent pas en mémoire.
+        assert!(pile.take().is_empty() && !pile.is_lost());
+        // Un dossier sans image lisible ne tourne pas sans fin.
+        let none = Pile::open(&[d.path().join("absente.png")], 0);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!((none.ready(), Arc::strong_count(&none)), (0, 1));
+        assert_eq!(Pile::open(&[], 0).ready(), 0);
     }
 
     #[test]

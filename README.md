@@ -55,11 +55,13 @@ Des animations rangées par familles : classiques, 2D, 3D, époques, jeu vidéo,
 
 ![Douze animations parmi plus de cent](docs/images/02-animations.jpg)
 
-- **31 animations**, 113 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
+- **34 animations**, 154 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
 - **« Selon la musique »** choisit la scène d'après le tempo, la tonalité et l'énergie, et change sur un temps fort.
 - **Mondes en 3D** construits par le son : un même titre redonne toujours le même monde.
-- **« Plateforme »** : un petit héros en pixels court et saute au rythme du morceau, dans huit décors.
-- **Diaporama** de vos images, avec douze effets ; le contour d'un personnage peut devenir un spectre.
+- **« Plateforme »** : un petit héros en pixels court et saute au rythme du morceau, dans un monde sans fin. Dix décors, le jour, la nuit et la pluie s'enchaînent sans jamais recharger le niveau.
+- **« Maison 3D »** : une rue du matin à la nuit, sous le soleil, la pluie ou l'orage. La nuit, les fenêtres jouent la musique.
+- **« Buée »** et **« Peinture »** : un miroir de douche embué, à deviner ou à essuyer, et des toiles abstraites peintes par le morceau.
+- **Diaporama** de vos images, avec quarante-cinq effets au rythme du morceau : page de BD, page tournée ou déchirée, peinture, buée, table de jeu, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
   JPEG, PNG, WebP, GIF, SVG et bien d'autres, animations comprises.
 - **Table visuelle** : opacité, mélange et bande de son écoutée, couche par couche.
 - **Capture** d'une image, ou **film** de l'animation avec le son.
@@ -71,9 +73,9 @@ Trois jeux dont le parcours est calculé à partir du morceau en cours : même t
 
 ![Le jeu Glisse, route née du morceau](docs/images/04-glisse.jpg)
 
-- **Glisse** : une route en 3D qui monte quand la musique se calme et plonge quand elle s'emballe. Huit décors, six véhicules, deux règles.
-- **Pistes** : des notes avancent, une touche par piste.
-- **Cibles** : des cercles à toucher au bon moment, à la souris ou au doigt.
+- **Glisse** : une route en 3D qui monte quand la musique se calme et plonge quand elle s'emballe. Six couleurs de blocs à assembler, huit décors traversés en route, six véhicules, six règles, dont une où l'on esquive tout.
+- **Pistes** : des notes avancent, à jouer comme une guitare (tenir puis gratter) ou touche par touche. Accords, notes tenues et énergie d'étoile.
+- **Cibles** : des cercles à toucher, des tracés à suivre et des roues à tourner, à la souris ou au doigt ; ou un tambour, ou une récolte.
 - Quatre niveaux, meilleurs scores, démonstration, **touches au choix**, manette, et réglage du retard d'un casque Bluetooth.
 
 ![Le choix du jeu, du décor et du véhicule](docs/images/05-jeux.jpg)
@@ -117,6 +119,8 @@ Une faille ? Ouvrez une [alerte privée](https://github.com/36txXnxTrGXgSH/36Mus
 
 ## Compiler depuis les sources
 
+Pour mémoire : lire le code est permis, le réutiliser demande un accord écrit (voir [Licences](#licences)).
+
 Il faut Rust (rustup, MSVC), les Build Tools C++ de Visual Studio 2022 avec CMake, et LLVM pour
 `libclang`. S'ils ne sont pas aux emplacements notés dans [.cargo/config.toml](.cargo/config.toml),
 indiquez-les par les variables `CMAKE` et `LIBCLANG_PATH`.
@@ -138,5 +142,10 @@ powershell -File empaqueter.ps1  # MSI et zip dans dist\ (WiX 3 dans bin\wix)
 
 ## Licences
 
-- Code de 36MusicPC : [MIT](LICENSE). Bibliothèques tierces : [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
+**Logiciel propriétaire, tous droits réservés** : voir [LICENSE](LICENSE). Les versions publiées se téléchargent et
+s'utilisent gratuitement, sans modification, à des fins personnelles. Modifier, redistribuer ou vendre l'application
+ou son code demande l'accord écrit de l'auteur. Les versions jusqu'à la 1.4.1 restent sous licence MIT.
+
+- Composants tiers, sous leurs propres licences : [NOTICE.md](NOTICE.md) et [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).
+- Conformité : [docs/LICENSING.md](docs/LICENSING.md).
 - Les images de cette page montrent une bibliothèque fictive, fabriquée par `tests/demo.py`.

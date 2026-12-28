@@ -159,6 +159,7 @@ impl Studio {
                 return;
             }
         }
+        self.bank.moved();
         let views: Vec<_> = (0..count).map(|_| texture(device, "visuels.couche", size, CANVAS)).collect();
         let glow = [4, 8, 16, 32]
             .map(|k| texture(device, "visuels.halo", [(size[0] / k).max(4), (size[1] / k).max(4)], CANVAS));
@@ -216,6 +217,11 @@ impl Studio {
         let count = if one { 1 } else { FULL };
         self.pool(device, size, count);
         let count = self.pool.as_ref().map_or(count, |p| p.views.len());
+        // Une animation seule garde son image d'une fois sur l'autre dans la première case.
+        let kept = self.pool.as_ref().filter(|_| one).map(|p| &p.views[0]);
+        if !one || now.is_none_or(|s| s.layers[0].shader.photos.is_none()) {
+            self.bank.moved();
+        }
 
         // Toutes les données partent en un seul envoi. Le dernier emplacement sert au fondu.
         let stride = self.bank.stride as usize;
@@ -226,10 +232,14 @@ impl Studio {
             u.size = size.map(|v| v as f32);
             u.layer = [l.blend as u8 as f32, l.opacity, l.pan, l.zoom];
             (u.shape[0], u.shape[1]) = (l.mirror as u8 as f32, f32::from(l.invert));
+            if l.shader.key.kind == gpu::Kind::Photo {
+                u.ground[3] = f32::from(self.bank.hold(device, encoder, &l.shader, kept));
+            }
             if l.shader.key.kind.is_world() {
                 self.bank.worlds.aim(device, l.shader.key.kind, &mut u, l.shader.path);
             }
-            self.put(slot, &u);
+            let at = slot * stride;
+            self.data[at..at + size_of::<Uniforms>()].copy_from_slice(bytemuck::bytes_of(&u));
         }
         let fade = match (&old, &now) {
             (Some(_), Some(_)) => c.fade.clamp(0.0, 1.0),
@@ -387,7 +397,8 @@ impl Studio {
 
 impl Compose {
     fn keys(&self) -> impl Iterator<Item = Key> {
-        let layers = self.now.iter().chain(&self.old).flat_map(|s| &s.layers).map(|l| l.shader.key);
+        let all = || self.now.iter().chain(&self.old).flat_map(|s| &s.layers);
+        let layers = all().map(|l| l.shader.key).chain(all().filter_map(|l| l.shader.next));
         layers.chain(self.warm.iter().copied())
     }
 

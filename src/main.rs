@@ -15,6 +15,7 @@ struct Args {
     data: Option<PathBuf>,
     capture: Option<PathBuf>,
     gestures: bool,
+    measure: Option<PathBuf>,
     /// Relances après une perte de la carte graphique.
     resumed: u32,
     play: bool,
@@ -30,6 +31,7 @@ fn args() -> Args {
             Some("--donnees") => out.data = list.next().map(Into::into),
             Some("--capture") => out.capture = list.next().map(Into::into),
             Some("--gestes") => out.gestures = true,
+            Some("--mesure") => out.measure = list.next().map(Into::into),
             Some("--lecture") => out.play = true,
             Some(m36_ui::RESUME) => {
                 out.resumed = list.next().and_then(|n| n.to_str()?.parse().ok()).unwrap_or(1);
@@ -99,15 +101,25 @@ fn run() -> Result<(), String> {
             scan::scan(&library, &Default::default()).map_err(|e| e.to_string())?;
         }
     }
+    let mut open = args.open;
+    if let Some(dir) = &args.measure {
+        std::fs::create_dir_all(dir.join("images")).map_err(|e| e.to_string())?;
+        // Le chargement fait partie de la mesure : c'est l'application qui le lance.
+        for f in std::mem::take(&mut open).iter().filter(|f| f.is_dir()) {
+            library.add_folder(f).map_err(|e| e.to_string())?;
+        }
+        m36_ui::measure::settle(&mut config);
+    }
     m36_ui::run(m36_ui::Options {
         library,
         config,
         capture: args.capture,
         gestures: args.gestures,
+        measure: args.measure,
         born,
         resumed: args.resumed,
         play: args.play,
-        open: args.open,
+        open,
     })
     .map_err(|e| e.to_string())
 }

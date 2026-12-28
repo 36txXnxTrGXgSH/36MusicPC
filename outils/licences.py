@@ -22,7 +22,7 @@ def textes(dossier):
     """Textes de licence d'un crate, y compris ceux du code C ou des polices qu'il embarque."""
     for f in sorted(dossier.rglob("*")):
         profond = len(f.relative_to(dossier).parts)
-        if f.is_file() and profond <= 4 and NOMS.match(f.name) and f.stat().st_size < 60_000 and f.suffix.lower() in ("", ".txt", ".md", ".mit", ".apache"):
+        if f.is_file() and profond <= 4 and (NOMS.match(f.name) or (f.parent.name == "fonts" and f.suffix == ".txt")) and f.stat().st_size < 60_000 and f.suffix.lower() in ("", ".txt", ".md", ".mit", ".apache"):
             t = f.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").strip()
             if len(t) > 100:
                 yield re.sub(r"[ \t]+\n", "\n", t)
@@ -50,7 +50,7 @@ out = [
     "",
     "L'exécutable contient les bibliothèques ci-dessous, non modifiées. Leur code source est",
     "disponible à l'adresse https://crates.io/crates/<nom>/<version>, y compris celui des",
-    "bibliothèques sous licence MPL-2.0 (Symphonia). Fichier produit par outils/licences.py.",
+    "bibliothèques sous licence MPL-2.0 (symphonia, nucleo-matcher). Fichier produit par outils/licences.py.",
     "",
 ]
 out += [f"  {p['name']} {p['version']} : {p['license'] or 'voir le texte'}" for p in crates]

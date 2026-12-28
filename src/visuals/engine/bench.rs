@@ -4,6 +4,7 @@
 use super::compose::{Compose, Draw, Stage, Studio};
 use super::pace::TIERS;
 use super::scene::{self, Blend, Layer};
+use crate::climate::{Place, Sky};
 use crate::gpu::{self, Key, Kind};
 use crate::photo::Photo;
 use crate::{Frame, Look, Options, Palette, Path, Visualizer};
@@ -135,6 +136,7 @@ pub fn sound(t: f64) -> SoundFrame {
     let mut f = SoundFrame {
         beat,
         beat_count: (t * 2.0) as u32,
+        since: phase * 0.5,
         bass: 0.35 + 0.5 * beat,
         energy: 0.55,
         rms: [0.4, 0.38],
@@ -170,6 +172,7 @@ pub fn frame<'a>(t: f64, s: &'a SoundFrame, options: &'a Options, look: Look, ti
         title: "Essai",
         artist: "Personne",
         album: "Rien",
+        genre: "",
         year: Some(2026),
         quality: "FLAC",
         cover: None,
@@ -263,6 +266,25 @@ pub fn stage(s: &scene::Scene, visuals: &mut [Box<dyn Visualizer>], t: f64, tier
         .collect()
 }
 
+/// Ciel des essais : `M36_CIEL` donne l'heure, les nuages, la pluie, l'âge de l'éclair, les deux
+/// lieux et les secondes avant le second.
+pub(crate) fn weather(own: f32) -> Sky {
+    let text = std::env::var("M36_CIEL").unwrap_or_default();
+    let v: Vec<f32> = text.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let at = |i: usize, usual: f32| v.get(i).copied().unwrap_or(usual);
+    let place = |x: f32| Place::ALL[(x as usize).min(4)];
+    Sky {
+        hour: at(0, 0.82),
+        cloud: at(1, 0.3),
+        rain: at(2, 0.0),
+        bolt: (3, at(3, 60.0) + own),
+        wet: at(2, 0.0),
+        from: place(at(4, 2.0)),
+        to: place(at(5, 2.0)),
+        border: at(6, -20.0) - own,
+    }
+}
+
 fn median(mut v: Vec<f32>) -> f32 {
     v.sort_by(f32::total_cmp);
     v[v.len() / 2]
@@ -287,7 +309,7 @@ fn gpu_bench() {
     let mut worst = 0.0f32;
     let mut slowest = 0;
     for kind in Kind::ALL {
-        let parts = if kind == Kind::Photo { 12 } else { 1 };
+        let parts = if kind == Kind::Photo { gpu::EFFECTS as u8 } else { 1 };
         let mut built = Vec::new();
         for part in 0..parts {
             let at = Instant::now();
@@ -295,7 +317,7 @@ fn gpu_bench() {
             built.push(at.elapsed().as_millis());
         }
         let mut costs = Vec::new();
-        for variant in 0..if kind == Kind::Photo { 12 } else { kind.variants().len().max(1) } {
+        for variant in 0..if kind == Kind::Photo { gpu::EFFECTS } else { kind.variants().len().max(1) } {
             let times = (0..16)
                 .map(|i| {
                     let t = 20.0 + f64::from(i) * 0.7;
@@ -304,8 +326,14 @@ fn gpu_bench() {
                     let f = frame(t, &s, &o, look, 0);
                     let colors = [f.palette.accent, f.palette.secondary, f.palette.background];
                     let shader = if kind == Kind::Photo {
-                        let photos =
-                            gpu::Photos { now: photo.clone(), before: photo.clone(), stills: [None, None] };
+                        let photos = gpu::Photos {
+                            now: photo.clone(),
+                            before: photo.clone(),
+                            after: Some(photo.clone()),
+                            pile: None,
+                            stills: [None, None],
+                            seamless: false,
+                        };
                         let scene = gpu::PhotoScene {
                             photos,
                             style: variant,
@@ -316,6 +344,14 @@ fn gpu_bench() {
                             transition: 0,
                             seed: 0.3,
                             center: vec2(0.5, 0.5),
+                            arrival: 1.0,
+                            next: None,
+                            cue: [5.0, 0.4, 1.2, 3.0],
+                            notes: [[99.0, 0.0, 99.0, 0.0]; 8],
+                            hand: [1.0, 0.5],
+                            sky: Sky::default(),
+                            share: 0.5,
+                            worn: 0.0,
                         };
                         gpu::photo(scene, &f, colors)
                     } else {
@@ -424,7 +460,8 @@ fn gpu_many_changes() {
 #[ignore = "produit des images"]
 fn gpu_pictures() {
     let Some(out) = std::env::var_os("M36_SORTIE").map(std::path::PathBuf::from) else { return };
-    let size = [960, 540];
+    let large = std::env::var_os("M36_GRAND").is_some();
+    let size = if large { [1920, 1080] } else { [960, 540] };
     let mut card = Card::new(size);
     let mut visuals = crate::registry();
     let only = std::env::var("M36_ECRANS").unwrap_or_default();
@@ -503,4 +540,186 @@ fn gpu_worlds() {
             assert!(kind != Kind::Land || other > 3.0, "{name} ne dépend pas du morceau");
         }
     }
+}
+
+/// Chaque effet et chaque transition du diaporama, avec ses images : temps passé par la carte
+/// graphique et part d'une image à 60 par seconde. `M36_IMAGES` : dossier d'images ; `M36_SORTIE` :
+/// dossier où garder une image de chacun ; `M36_ECRANS` : noms retenus.
+#[test]
+#[ignore = "mesure sur la carte graphique"]
+fn gpu_diaporama() {
+    use crate::photo::{PILE, Pile};
+    use crate::slideshow::{STYLES, TRANSITIONS};
+    let made = tempfile::tempdir().unwrap();
+    let dir = std::env::var_os("M36_IMAGES").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        for i in 0..6u32 {
+            // Rayures et disque : de quoi donner du travail aux réductions et au contour.
+            let img = image::RgbaImage::from_fn(1920, 1080 + 200 * (i % 2), |x, y| {
+                let near = x.abs_diff(960).pow(2) + y.abs_diff(540).pow(2) < 320 * 320;
+                let v = if (x / 24 + y / (16 + i)) % 2 == 0 { 40 } else { 90 };
+                image::Rgba(if near {
+                    [220, (40 * i) as u8, 60, 255]
+                } else {
+                    [v, 30 + 20 * i as u8, 110, 255]
+                })
+            });
+            img.save(made.path().join(format!("{i}.png"))).unwrap();
+        }
+        made.path().into()
+    });
+    let files = crate::pictures::list(&dir);
+    let number = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+    let first = number("M36_IMAGE");
+    let load = |i: usize| Arc::new(Photo::load(&files[(first + i) % files.len()]).unwrap());
+    let photos = [load(0), load(1), load(2)];
+    let pile = Pile::open(&files, first);
+    while pile.ready() < PILE {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let only = std::env::var("M36_ECRANS").unwrap_or_default();
+    let out = std::env::var_os("M36_SORTIE").map(std::path::PathBuf::from);
+    let (o, song) = (options(), crate::glisse::route::tests::song());
+    // Instants gardés en image, en secondes depuis un événement.
+    let wanted = std::env::var("M36_MOMENTS").unwrap_or_else(|_| "0.04,0.45,1.4".into());
+    let moments: Vec<f32> = wanted.split(',').filter_map(|m| m.trim().parse().ok()).collect();
+    let mut card = Card::new([3440, 1440]);
+    super::timing::measure(true);
+    let names = STYLES[1..].iter().enumerate().map(|(i, n)| (n.to_string(), i, None));
+    let changes = TRANSITIONS.iter().enumerate().map(|(i, n)| (format!("transition {n}"), 0, Some(i)));
+    let mut worst = (0.0f32, String::new());
+    for (name, style, change) in names.chain(changes).filter(|n| only.split(',').any(|o| n.0.contains(o))) {
+        card.build(gpu::style_key(style));
+        let mut line = format!("{name:28}");
+        let play = crate::slideshow::play(style);
+        let mut notes = crate::cue::Notes::default();
+        // Une petite image pour la regarder, puis les deux tailles mesurées.
+        for (size, count) in [([1280u32, 720], moments.len()), ([1920, 1080], 90), ([3440, 1440], 90)] {
+            let look = size[0] == 1280;
+            if look && out.is_none() {
+                continue;
+            }
+            let label = format!("{name} {}", size[0]);
+            // Un cycle entier entre deux événements ; la page de BD ouvre ses cases.
+            let (cycle, page) = (
+                match style {
+                    28 => 4.4,
+                    41 => 9.0,
+                    43 => 2.6,
+                    _ => 1.8,
+                },
+                style == 33,
+            );
+            for i in 0..count {
+                let own = moments.get(i).filter(|_| look).copied().unwrap_or(i as f32 / count as f32 * cycle);
+                let since = if page { own % 0.45 } else { own % cycle };
+                let turn = 4.0 + if page { (own / 0.45).floor() } else { (own / cycle).floor() };
+                let t = 40.0 + f64::from(own);
+                let s = sound(t);
+                let mut f = frame(t, &s, &o, Look { variant: 0, intensity: 1.0, from_image: false }, 0);
+                (f.map, f.position) = (Some(&song), t);
+                // `M36_CHANGE` montre le relais d'une image à l'autre des effets qui le font eux-mêmes.
+                let own_change = change.is_none() && style >= 36 && std::env::var_os("M36_CHANGE").is_some();
+                let step = if own_change {
+                    if look { own.min(1.0) } else { (i as f32 / count as f32).min(0.99) }
+                } else if change.is_some() {
+                    (i as f32 / count as f32).min(0.99)
+                } else {
+                    1.0
+                };
+                let (list, hand) = play.map(|p| notes.near(&f, p)).unwrap_or_default();
+                let scene = gpu::PhotoScene {
+                    photos: gpu::Photos {
+                        now: photos[0].clone(),
+                        before: photos[usize::from(change.is_some() || own_change)].clone(),
+                        after: Some(photos[2].clone()),
+                        pile: Some(pile.clone()),
+                        stills: [None, None],
+                        seamless: own_change,
+                    },
+                    style,
+                    age: if style >= 40 { own } else { 5.0 + own },
+                    step,
+                    drift: vec2(0.3, 0.2),
+                    particles: usize::from(!matches!(style, 28 | 32 | 33 | 36..)),
+                    transition: change.unwrap_or(if own_change { TRANSITIONS.len() } else { 0 }),
+                    seed: 3.0,
+                    center: vec2(photos[0].field.center[0], photos[0].field.center[1]),
+                    arrival: 1.0,
+                    next: None,
+                    cue: [
+                        turn,
+                        since,
+                        if page { 0.45 } else { cycle } - since,
+                        turn - if page { 4.0 } else { 2.0 },
+                    ],
+                    notes: list,
+                    hand,
+                    sky: weather(own),
+                    share: (own / 8.0).min(1.0),
+                    worn: 2.0,
+                };
+                let colors = [f.palette.accent, f.palette.secondary, f.palette.background];
+                let mut d = draw(gpu::photo(scene, &f, colors), &Layer::default());
+                d.name = label.clone();
+                card.show(&compose(size, vec![d], 0.0, 0));
+                if let Some(out) = out.as_ref().filter(|_| look) {
+                    let place = style + change.map_or(0, |c| 50 + c);
+                    let file = format!("{place:02}-{}-{i:02}.png", name.replace(':', ""));
+                    card.save(&out.join(file));
+                }
+            }
+            if !look {
+                let ms = super::timing::costs().iter().find(|c| c.0 == label).map_or(0.0, |c| c.1);
+                line += &format!("{ms:6.2} ms {:5.1} %   ", ms * 6.0);
+                if ms > worst.0 {
+                    worst = (ms, label);
+                }
+            }
+        }
+        println!("{line}");
+    }
+    assert!(worst.0 > 0.0, "aucune mesure");
+    println!("le plus lourd : {} à {:.2} ms", worst.1, worst.0);
+    assert!(worst.0 <= 1.0 / 60.0 * 100.0, "{} dépasse 10 % : {:.2} ms", worst.1, worst.0);
+}
+
+/// Les animations dessinées les plus riches, à la taille d'un très grand écran : elles tiennent dans
+/// la même limite que le diaporama. `M36_ECRANS` : noms retenus.
+#[test]
+#[ignore = "mesure sur la carte graphique"]
+fn gpu_animations() {
+    let only = std::env::var("M36_ECRANS").unwrap_or_default();
+    let mut card = Card::new([3440, 1440]);
+    super::timing::measure(true);
+    let mut visuals = crate::registry();
+    let mut worst = 0.0f32;
+    for kind in [Kind::Mist, Kind::Paint, Kind::House] {
+        let id = gpu::ShaderVisual::new(kind).info().id;
+        card.build(Key { kind, part: 0 });
+        for (variant, name) in kind.variants().iter().enumerate() {
+            let name = format!("{id} {name}");
+            if !only.split(',').any(|o| name.contains(o)) {
+                continue;
+            }
+            let l = Layer { variant, ..Layer::new(id) };
+            let scene = scene::Scene { name: name.clone(), layers: vec![l], ..Default::default() };
+            let mut line = format!("{name:28}");
+            for size in [[1920u32, 1080], [3440, 1440]] {
+                let label = format!("{name} {}", size[0]);
+                // Six secondes d'élan, puis six autres mesurées : un cycle entier de chacune.
+                for i in 0..180 {
+                    let mut layers = stage(&scene, &mut visuals, 30.0 + f64::from(i) / 15.0, 0);
+                    layers.iter_mut().for_each(|d| d.name = label.clone());
+                    if i > 89 {
+                        card.show(&compose(size, layers, 0.0, 0));
+                    }
+                }
+                let ms = super::timing::costs().iter().find(|c| c.0 == label).map_or(0.0, |c| c.1);
+                line += &format!("{ms:6.2} ms {:5.1} %   ", ms * 6.0);
+                worst = worst.max(ms);
+            }
+            println!("{line}");
+        }
+    }
+    assert!(worst > 0.0 && worst <= 1.0 / 60.0 * 100.0, "{worst:.2} ms");
 }

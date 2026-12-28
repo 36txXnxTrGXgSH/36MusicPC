@@ -27,6 +27,7 @@
         <File Id="Exe" Source="$(var.Source)\36musicpc.exe" />
         <File Id="Lisezmoi" Source="$(var.Source)\LISEZ-MOI.md" />
         <File Id="Licence" Source="$(var.Source)\LICENSE" />
+        <File Id="Avis" Source="$(var.Source)\NOTICE.md" />
         <File Id="Tierces" Source="$(var.Source)\LICENCES-TIERCES.txt" />
         <RegistryValue Root="HKCU" Key="Software\36MusicPC" Name="installe" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
         <RemoveFolder Id="RmInstall" On="uninstall" />

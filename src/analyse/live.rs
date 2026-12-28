@@ -1,6 +1,8 @@
 //! Description de l'instant présent, calculée sur son propre fil.
 
 use crate::bands::{self, Bands};
+use crate::hits::{BASS, DROP, HAT, KICK, KINDS, Pulse, SNARE, VOICE};
+use crate::map::TrackMap;
 use crate::spectrum::{Spectrum, amplitude};
 use crate::tonal::{self, ChromaMap};
 use crate::{BANDS, rhythm};
@@ -27,9 +29,17 @@ pub struct SoundFrame {
     pub rms: [f32; 2],
     pub bass: f32,
     pub energy: f32,
-    /// 1 au moment d'un temps fort, puis décroît vers 0.
+    /// 1 au moment d'une frappe suivie, puis décroît vers 0.
     pub beat: f32,
     pub beat_count: u32,
+    /// Secondes depuis cette frappe, et sa source : un rang dans `Pulse::ALL`.
+    pub since: f32,
+    pub source: u32,
+    /// Élan donné par un drop : 1, puis décroît en une à deux secondes.
+    pub surge: f32,
+    /// Frappes de chaque sorte (`hits`) : 1, puis décroît.
+    pub hits: [f32; KINDS],
+    pub hit_count: [u32; KINDS],
     /// Énergies exactes de l'instant : elles s'additionnent d'un niveau à l'autre.
     pub energies: Bands,
     /// Niveaux lissés de 0 à 1 (décibels) : graves, médiums, aigus. Ne s'additionnent pas.
@@ -67,6 +77,37 @@ impl Default for SoundFrame {
 }
 
 impl SoundFrame {
+    /// Choisit la frappe que suivent les animations. Avec la carte du morceau, elle est connue et non
+    /// devinée ; sans elle, l'écoute en direct suffit.
+    pub fn follow(&mut self, pulse: Pulse, map: Option<(&TrackMap, f64)>) {
+        const KINDS_OF: [Pulse; KINDS] =
+            [Pulse::Kick, Pulse::Snare, Pulse::Hat, Pulse::Bass, Pulse::Voice, Pulse::Drop];
+        let fall = |since: f32| (-since * 5.0).exp();
+        let since = |v: f32| -v.max(0.006).ln() / 5.0;
+        let mut drop = since(self.hits[DROP]);
+        if let Some((m, secs)) = map {
+            for (k, p) in KINDS_OF.into_iter().enumerate() {
+                let s = m.strike(p, secs);
+                (self.hits[k], self.hit_count[k]) = (fall(s.since), s.count);
+            }
+            drop = m.strike(Pulse::Drop, secs).since;
+            // Une grille incertaine ne sert pas : l'écoute en direct fait mieux.
+            if m.on_beat() || !matches!(pulse, Pulse::Beat) {
+                let s = m.strike(pulse, secs);
+                (self.beat, self.beat_count, self.since) = (fall(s.since), s.count, s.since.min(60.0));
+                self.source = s.from.index();
+            }
+        } else if let [first, rest @ ..] = pulse.kinds() {
+            let near = rest.iter().fold(*first, |a, b| if self.hits[*b] > self.hits[a] { *b } else { a });
+            self.beat = self.hits[near];
+            self.beat_count = pulse.kinds().iter().fold(0u32, |n, k| n.wrapping_add(self.hit_count[*k]));
+            (self.since, self.source) = (since(self.beat), pulse.index());
+        } else {
+            (self.since, self.source) = (since(self.beat), Pulse::Beat.index());
+        }
+        self.surge = if matches!(pulse, Pulse::Auto | Pulse::Drop) { (-drop * 1.7).exp() } else { 0.0 };
+    }
+
     /// Bande de niveau 1 la plus présente.
     pub fn dominant(&self) -> usize {
         (0..3).max_by(|&a, &b| self.level1[a].total_cmp(&self.level1[b])).unwrap_or(0)
@@ -86,6 +127,9 @@ pub struct Extractor {
     flux_mean: [f32; 3],
     flux_dev: [f32; 3],
     since: [f32; 3],
+    /// Moyenne, écart et durée depuis la dernière frappe, par sorte.
+    struck: [[f32; 3]; KINDS],
+    low_avg: f32,
     bass_avg: f32,
     last_beat: f32,
     pulses: [f32; PULSES],
@@ -111,6 +155,8 @@ impl Default for Extractor {
             flux_mean: [0.02; 3],
             flux_dev: [0.02; 3],
             since: [1.0; 3],
+            struck: [[0.02, 0.02, 1.0]; KINDS],
+            low_avg: 0.0,
             bass_avg: 0.0,
             last_beat: 1.0,
             pulses: [0.0; PULSES],
@@ -286,6 +332,30 @@ impl Extractor {
             let k = (dt * 1.5).min(1.0);
             self.flux_dev[i] += ((v - self.flux_mean[i]).abs() - self.flux_dev[i]) * k;
             self.flux_mean[i] += (v - self.flux_mean[i]) * k;
+        }
+        // Mêmes indices que `hits` : le bas seul, un bruit large, le haut seul, le bas sans claquement.
+        let (low, body, mid, air) = (rise(0..14), rise(20..28), rise(36..50), rise(55..BANDS));
+        let mut raws = [0.0; KINDS];
+        raws[KICK] = low;
+        raws[SNARE] = if body > mid * 0.25 { mid } else { 0.0 };
+        raws[HAT] = if body < air * 0.5 { air } else { 0.0 };
+        raws[BASS] = if mid < low * 0.4 { rise(0..18) } else { 0.0 };
+        raws[VOICE] = rise(26..44);
+        let deep = f.bands[..12].iter().sum::<f32>() / 12.0;
+        raws[DROP] = if deep > 0.7 { (deep - self.low_avg - 0.14).max(0.0) } else { 0.0 };
+        self.low_avg += (deep - self.low_avg) * (dt * 3.5).min(1.0);
+        for (k, v) in raws.into_iter().enumerate() {
+            let [mean, dev, since] = &mut self.struck[k];
+            *since += dt;
+            f.hits[k] *= (-dt * 5.0).exp();
+            let gap = [0.16, 0.20, 0.09, 0.18, 0.22, 0.45][k];
+            if v > *mean + *dev * 2.0 + 0.04 && *since > gap {
+                (f.hits[k], *since) = (1.0, 0.0);
+                f.hit_count[k] = f.hit_count[k].wrapping_add(1);
+            }
+            let slow = (dt * 1.5).min(1.0);
+            *dev += ((v - *mean).abs() - *dev) * slow;
+            *mean += (v - *mean) * slow;
         }
         self.pulse_peak = self.pulse_peak.max(flux[0] * 1.5 + flux[1] + flux[2] * 0.7);
 

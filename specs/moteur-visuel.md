@@ -227,7 +227,7 @@ src/ui/        vue/          menu, table visuelle, forme d'onde, contrôle
 | `gilrs` | manette | MIT / Apache |
 | essais : `criterion`, `proptest`, `loom`, `insta`, `egui_kittest` | mesures, cas au hasard, fils, comparaison, interface sans fenêtre | MIT / Apache |
 
-Écartés : `aubio` (licence GPL, incompatible avec la licence MIT du projet), `mp3lame-encoder` (LGPL, inutile ici), `ffmpeg` (lourd), `triple_buffer` (40 lignes sans `unsafe` suffisent, déjà essayées). Aucune crate réseau.
+Écartés : `aubio` (licence GPL, incompatible avec la licence du projet), `mp3lame-encoder` (LGPL, inutile ici), `ffmpeg` (lourd), `triple_buffer` (40 lignes sans `unsafe` suffisent, déjà essayées). Aucune crate réseau.
 
 ## 11. Essais
 
@@ -351,3 +351,32 @@ Ce qui a changé : moteur graphique créé à la première animation et rendu 8 
 ### Essais
 
 223 essais réussis, 13 à part lancés séparément ; 96 gestes joués dans la vraie application et 193 écrans regardés. L'IA locale n'a pas été relancée : son code n'a pas changé depuis la 1.3.0.
+
+## 15. Version 1.7.0 : climat, maison, buée, peinture
+
+- **Climat** (`climate.rs`) : heure, nuages, pluie, foudre et lieu, partagés par la maison, Plateforme et les jeux du diaporama. Un jour dure 200 s et commence l'après-midi. La météo change aux sections ; le genre écrit dans le fichier oriente les lieux (campagne, paradis, ville, sombre, gothique), sinon l'énergie du son.
+- **Foudre** : un éclair par seconde au plus, jamais d'écran blanc.
+- **Maison 3D** (`house.wgsl`) : sept maisons calculées par rayons, pièces visibles derrière les vitres. Huit façons d'éclairer, façades en rythme, feu d'artifice sur les moments forts ; le jour, stores, fleurs, passants et montgolfière.
+- **Buée** (`mist.wgsl`) et **Peinture** (`paint.wgsl`) : sans image ; les mêmes effets existent dans le diaporama.
+- **Plateforme** (`platform/world.rs`) : cases figées, raccordées hors de vue. Essai : 150 s avec cinq morceaux, des avances rapides et des tempos de 70 à 174 ; le sol visible ne change jamais et le héros ne recule pas.
+- **Glisse** (`glisse/trip.rs`) : décors traversés, jour et nuit, pluie.
+
+RTX 3080, une image à pleine fréquence, en 1920 × 1080 puis 3440 × 1440 :
+
+| Variante | Calcul, ms | Part à 60 images/s |
+|---|---|---|
+| Buée : Buée | 0,45 / 1,40 | 8,4 % |
+| Buée : Miroir essuyé | 0,48 / 1,48 | 8,9 % |
+| Buée : Dessins au doigt | 0,50 / 1,14 | 6,8 % |
+| Peinture : Gestes | 0,53 / 1,25 | 7,5 % |
+| Peinture : Éclaboussures | 0,67 / 1,51 | 9,1 % |
+| Peinture : Aquarelle | 0,66 / 1,56 | 9,3 % |
+| Peinture : Formes | 0,55 / 1,31 | 7,9 % |
+| Maison 3D : Jour et nuit | 0,51 / 1,41 | 8,4 % |
+| Maison 3D : Nuit de fête | 0,52 / 1,42 | 8,5 % |
+| Maison 3D : Belle journée | 0,50 / 1,49 | 8,9 % |
+| Maison 3D : Orage | 0,58 / 1,56 | 9,3 % |
+
+Dans l'application, fenêtre de 1360 × 820, qualité « Automatique » : Plateforme 4,7 % de la carte, Peinture 7,1 %, Buée 7,7 %, Maison 3D 8,3 %. Mémoire : 139 à 202 Mo.
+
+Essais : 285 réussis, 6 épreuves longues, 8 essais sur la carte graphique, jeux vérifiés sur de vrais morceaux, 104 gestes joués dans l'application.

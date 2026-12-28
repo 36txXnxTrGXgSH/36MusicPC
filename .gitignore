@@ -4,3 +4,9 @@
 /donnees
 /modeles
 *.log
+
+# Atelier de la video de presentation : rushes, voix, musique, rendus.
+/presentation/
+
+# Test de consommation pour un autre ordinateur : garde en local.
+/packaging/test/

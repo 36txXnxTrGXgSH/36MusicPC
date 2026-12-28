@@ -5,7 +5,7 @@ use m36_analyse::{Mood, TrackMap};
 /// Hauteur d'une marche, en pixels.
 pub const STEP: i32 = 16;
 
-fn hash(seed: u64, i: i64, salt: u64) -> f32 {
+pub fn hash(seed: u64, i: i64, salt: u64) -> f32 {
     let mut z =
         seed ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt.wrapping_mul(0xD6E8_FEB8_6659_FD93);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -123,11 +123,6 @@ impl Level<'_> {
         }
     }
 
-    /// Hauteur où le héros se pose au début de la case.
-    pub fn landing(&self, slot: i64) -> i32 {
-        self.high(slot) + if self.kind(slot - 1) == Kind::Stomp { 11 } else { 0 }
-    }
-
     pub fn slot(&self, i: i64) -> Slot {
         let kind = self.kind(i);
         let ground = [self.high(i), self.high(i + 1)];
@@ -140,22 +135,6 @@ impl Level<'_> {
             _ => 34.0,
         };
         Slot { kind, ground, jump: obstacle || bounce || ground[0] != ground[1], height }
-    }
-
-    /// Hauteur des pieds du héros, et vrai s'il est en l'air.
-    pub fn hero(&self, beat: f64) -> (f32, bool) {
-        let i = beat.floor() as i64;
-        let t = (beat - i as f64) as f32;
-        let s = self.slot(i);
-        if !s.jump {
-            return (s.ground[0] as f32, false);
-        }
-        let (a, b) = (self.landing(i) as f32, self.landing(i + 1) as f32);
-        (a + (b - a) * t + s.height * 4.0 * t * (1.0 - t), true)
-    }
-
-    pub fn chance(&self, slot: i64, salt: u64) -> f32 {
-        hash(self.seed, slot, salt)
     }
 }
 
@@ -176,34 +155,11 @@ mod tests {
     }
 
     #[test]
-    fn the_hero_never_cuts_through_the_ground() {
-        let m = map();
-        for seed in 0..40 {
-            let l = Level { seed, map: Some(&m) };
-            let mut last = l.hero(0.0).0;
-            for k in 0..60 * 32 {
-                let beat = f64::from(k) / 32.0;
-                let (y, _) = l.hero(beat);
-                let s = l.slot(beat.floor() as i64);
-                let half = beat.fract() >= 0.5;
-                let ground = s.ground[usize::from(half)];
-                assert!(y >= ground as f32 - 1.0, "graine {seed}, temps {beat} : {y} sous {ground}");
-                assert!((y - last).abs() < 9.0, "graine {seed}, temps {beat} : saut brusque");
-                last = y;
-            }
-        }
-    }
-
-    #[test]
-    fn landings_fall_on_the_beat() {
+    fn slots_fall_on_the_beat() {
         let m = map();
         let l = Level { seed: 3, map: Some(&m) };
         // Premier temps fort au deuxième temps : la case 4 commence là.
         assert!((l.beat(1.2) - 4.0).abs() < 0.001 && (l.secs(4) - 1.2).abs() < 0.001);
-        for i in 0..100 {
-            let (y, _) = l.hero(i as f64 + 1e-6);
-            assert!((y - l.landing(i) as f32).abs() < 0.1);
-        }
         // Avant le premier temps et après le dernier, la course continue.
         assert!(l.beat(0.0) < l.beat(0.4) && l.beat(59.4) < l.beat(59.9));
     }

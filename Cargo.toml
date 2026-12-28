@@ -6,10 +6,10 @@ resolver = "3"
 members = [".", "src/analyse", "src/core", "src/visuals", "src/ia", "src/jeux", "src/ui"]
 
 [workspace.package]
-version = "1.4.1"
+version = "1.7.0"
 edition = "2024"
 rust-version = "1.99"
-license = "MIT"
+license-file = "LICENSE"
 publish = false
 
 [workspace.dependencies]
@@ -51,7 +51,7 @@ name = "musicpc36"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 publish.workspace = true
 
 [[bin]]

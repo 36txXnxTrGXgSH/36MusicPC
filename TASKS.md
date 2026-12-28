@@ -24,6 +24,10 @@ Critères communs à chaque tâche : `cargo test -p <module>`, `cargo clippy --a
 | S5-10 | Consommation : repos, plafond, mémoire rendue | m36-visuals, m36-ui | S5-6 | moins de 5 % en 2D dans une fenêtre, 0 au repos |
 | S5-11 | Jeu Glisse, décors, véhicules, touches au choix | m36-jeux, m36-visuals, m36-ui | S5-8 | trajet toujours possible, `--gestes` sans échec |
 | S5-12 | Familles d'animations, animation Plateforme | m36-visuals, m36-ui | S5-5 | huit environnements vus |
+| S5-13 | Règles complètes des trois jeux, modes et modificateurs | m36-jeux, m36-core, m36-ui | S5-11 | `specs/jeux.md` suivi, `--gestes` sans échec |
+| S5-14 | Seize effets d'images, transition Spectre | m36-visuals, m36-ui | S5-10 | moins de 10 % en « Maximale », effet par effet |
+| S5-15 | Rythme suivi au choix, douze effets d'images, Pistes plus tolérant, Esquive | m36-analyse, m36-jeux, m36-visuals, m36-ui | S5-14 | frappes reconnues sur sons fabriqués, moins de 10 % à pleine finesse |
+| S5-16 | Buée, peinture, maison 3D, pages, climat, mondes sans rechargement | m36-visuals, m36-ui | S5-15 | moins de 1,6 ms par image, sol visible jamais refait |
 | S5-9 | Fond d'écran animé | projet 36Wallpapers | S5-6 | **plus tard, dans l'autre projet** |
 | S6-1 | Mode tactile et molette | m36-ui | S3-1 | 24 crans par tour |
 | S7-1 | Quatre platines, enregistrement | m36-core, m36-ui | S1-3 | mix relu |

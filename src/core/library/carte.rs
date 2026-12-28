@@ -5,7 +5,7 @@ use crate::audio::analysis;
 use crate::{CoreError, Result};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use m36_analyse::map::{self, Builder};
-use m36_analyse::{Moment, TrackMap};
+use m36_analyse::{Pulse, TrackMap};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -129,11 +129,10 @@ fn run(lib: &Weak<Library>, rx: &Receiver<Request>, known: &Known, current: &Ato
     }
 }
 
-/// Cale la trame en direct sur la carte : les temps ne sont plus devinés mais connus.
-pub fn follow(frame: &mut m36_analyse::SoundFrame, map: &TrackMap, m: &Moment) {
+/// Cale la trame en direct sur la carte : tempo, tonalité et frappes ne sont plus devinés mais connus.
+pub fn follow(frame: &mut m36_analyse::SoundFrame, map: &TrackMap, secs: f64, pulse: Pulse) {
+    frame.follow(pulse, Some((map, secs)));
     if map.on_beat() {
-        frame.beat = (-m.since_beat * 5.0).exp();
-        frame.beat_count = m.beat as u32;
         (frame.bpm, frame.steady) = (map.bpm, map.steady);
     }
     if map.key_strength > 0.5 {

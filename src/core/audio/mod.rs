@@ -1,6 +1,7 @@
 //! Audio : décodage, traitement, mélange et sortie.
 
 pub mod analysis;
+pub mod blips;
 pub mod decode;
 pub mod dsd;
 pub mod dsp;

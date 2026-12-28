@@ -2,6 +2,7 @@
 
 use super::forms::{Form, Kit, blend, block, bright, matte, metal, put, rgb, times, windows};
 use super::route::Route;
+use super::trip::Here;
 use glam::{Affine3A, Mat3A, Quat, Vec3, Vec3A, vec2, vec3};
 use m36_jeux::Dice;
 use m36_jeux::glide::{Craft, Place};
@@ -19,11 +20,60 @@ pub struct Mood {
     pub ambient: f32,
     /// Distance où la brume l'emporte, en mètres.
     pub clear: f32,
-    pub soil: [f32; 3],
-    pub soil2: [f32; 3],
+    soil: [f32; 3],
+    soil2: [f32; 3],
 }
 
-pub fn mood(place: Place) -> Mood {
+/// Les deux couleurs du sol d'un décor.
+pub fn soils(place: Place) -> [[f32; 3]; 2] {
+    let m = palette(place);
+    [m.soil, m.soil2]
+}
+
+/// Lumière du moment : l'heure, les nuages, et le passage d'un décor au suivant.
+pub fn mood(h: &Here) -> Mood {
+    let (a, b) = (lit(h.from, h), lit(h.to, h));
+    let mix = |x: f32, y: f32| x + (y - x) * h.share;
+    Mood {
+        low: blend(a.low, b.low, h.share),
+        high: blend(a.high, b.high, h.share),
+        sun: blend(a.sun, b.sun, h.share),
+        toward: a.toward.lerp(b.toward, h.share).normalize_or(Vec3::Y),
+        ambient: mix(a.ambient, b.ambient),
+        clear: mix(a.clear, b.clear),
+        ..a
+    }
+}
+
+/// Vrai là où le jour se lève : les autres décors ont leur propre lumière.
+fn open(place: Place) -> bool {
+    matches!(place, Place::Ocean | Place::Peaks | Place::Desert)
+}
+
+fn lit(place: Place, h: &Here) -> Mood {
+    let mut m = palette(place);
+    let wet = !matches!(place, Place::Auto | Place::Space | Place::Deep);
+    if open(place) {
+        let (night, dusk) = (h.night(), h.dusk());
+        let tone = |c, dark, warm, k: f32| blend(blend(c, rgb(dark), night * 0.94), rgb(warm), dusk * k);
+        m.low = tone(m.low, 0x1c2a5c, 0xff8a4a, 0.72);
+        m.high = tone(m.high, 0x070b20, 0x5a4a9c, 0.50);
+        m.sun = blend(blend(m.sun, times(rgb(0x9ab4ff), 0.42), night), times(rgb(0xff9a50), 1.3), dusk * 0.6);
+        // Le soleil descend, la lune monte.
+        m.toward.y *= h.high.abs().powf(0.7).max(0.04) * 1.25;
+        m.toward = m.toward.normalize();
+        let grey = rgb(0x8c97a6).map(|v| v * (1.0 - 0.88 * night));
+        m.low = blend(m.low, grey, h.cloud * 0.62);
+        m.high = blend(m.high, times(grey, 0.62), h.cloud * 0.62);
+        m.sun = times(m.sun, 1.0 - 0.62 * h.cloud);
+    }
+    if wet {
+        m.clear *= 1.0 - 0.25 * h.rain;
+    }
+    m
+}
+
+fn palette(place: Place) -> Mood {
     let m = |low, high, (sun, power), toward: [f32; 3], ambient, clear, soil, soil2| Mood {
         low: rgb(low),
         high: rgb(high),
@@ -114,13 +164,15 @@ pub type Music = [f32; 4];
 
 pub struct Walk<'a> {
     pub route: &'a Route,
-    pub place: Place,
+    pub here: Here,
     /// Distance parcourue, et secondes écoulées.
     pub run: f32,
     pub time: f32,
     pub music: Music,
     /// Portée de la vue, en mètres.
     pub reach: f32,
+    /// Demi-largeur de la route.
+    pub half: f32,
 }
 
 fn frame(right: Vec3, up: Vec3, ahead: Vec3, at: Vec3) -> Affine3A {
@@ -130,11 +182,22 @@ fn frame(right: Vec3, up: Vec3, ahead: Vec3, at: Vec3) -> Affine3A {
     }
 }
 
+impl Walk<'_> {
+    /// Relief à une place, entre deux décors au besoin.
+    fn relief(&self, x: f32, z: f32, side: f32, run: f32) -> f32 {
+        let k = self.here.ground(run);
+        let of = |p: Place, k: f32| if k > 0.0 { height(p, x, z, side) * k } else { 0.0 };
+        of(self.here.from, 1.0 - k) + of(self.here.to, k)
+    }
+}
+
 pub fn scenery(kit: &mut Kit, w: &Walk<'_>) {
     let first = ((w.run - 14.0) / EVERY).ceil() as i64;
     for k in 0..(w.reach / EVERY) as i64 {
         let k = first + k;
-        let pose = w.route.pose(w.route.when(k as f32 * EVERY));
+        let run = k as f32 * EVERY;
+        let place = w.here.place(run);
+        let pose = w.route.pose(w.route.when(run));
         let flat = Vec3::Y.cross(pose.ahead).normalize_or(Vec3::X);
         let ahead = flat.cross(Vec3::Y);
         for side in [-1.0f32, 1.0] {
@@ -143,16 +206,16 @@ pub fn scenery(kit: &mut Kit, w: &Walk<'_>) {
             d.unit();
             let base = |out: f32| {
                 let at = pose.at + flat * (side * out);
-                let y = pose.ground + height(w.place, at.x, at.z, out);
+                let y = pose.ground + w.relief(at.x, at.z, out, run);
                 frame(flat, Vec3::Y, ahead, vec3(at.x, y, at.z))
             };
-            object(kit, w, k, side, &mut d, &base);
+            object(kit, w, place, [k, side as i64], &mut d, &base);
         }
         // La route tient sur des piliers, là où il y a un sol.
-        let pillars = matches!(w.place, Place::City | Place::Ocean | Place::Desert | Place::Neon);
+        let pillars = matches!(place, Place::City | Place::Ocean | Place::Desert | Place::Neon);
         if pillars && k % 3 == 0 {
             let tall = pose.at.y - pose.ground;
-            let color = if w.place == Place::Desert { rgb(0x9a6a48) } else { rgb(0x20222e) };
+            let color = if place == Place::Desert { rgb(0x9a6a48) } else { rgb(0x20222e) };
             let at = frame(flat, Vec3::Y, ahead, vec3(pose.at.x, pose.ground - 2.0, pose.at.z));
             kit.set(Form::Tube, &at, [0.0; 3], [0.9, tall + 1.4, 0.9], matte(color));
         }
@@ -183,12 +246,20 @@ pub fn scenery(kit: &mut Kit, w: &Walk<'_>) {
     motes(kit, w);
 }
 
-fn object(kit: &mut Kit, w: &Walk<'_>, k: i64, side: f32, d: &mut Dice, base: &dyn Fn(f32) -> Affine3A) {
+fn object(
+    kit: &mut Kit,
+    w: &Walk<'_>,
+    place: Place,
+    [k, side]: [i64; 2],
+    d: &mut Dice,
+    base: &dyn Fn(f32) -> Affine3A,
+) {
+    let side = side as f32;
     let t = w.time;
     let [bass, mid, high, beat] = w.music;
     let (a, b, c, e) = (d.unit(), d.unit(), d.unit(), d.unit());
     let spin = Quat::from_rotation_y(a * TAU);
-    match w.place {
+    match place {
         Place::Auto | Place::Space => {
             let up = 9.0 + (b - 0.4) * 46.0;
             let base = base(16.0 + c * 90.0);
@@ -369,15 +440,21 @@ fn object(kit: &mut Kit, w: &Walk<'_>, k: i64, side: f32, d: &mut Dice, base: &d
                 // Lampadaire de la voie rapide.
                 let p = w.route.pose(w.route.when(k as f32 * EVERY));
                 let m = frame(p.right, p.up, p.ahead, p.at);
-                kit.set(Form::Tube, &m, [side * 4.6, -0.5, 0.0], [0.09, 5.6, 0.09], metal(rgb(0x606472)));
+                kit.set(
+                    Form::Tube,
+                    &m,
+                    [side * (w.half + 1.15), -0.5, 0.0],
+                    [0.09, 5.6, 0.09],
+                    metal(rgb(0x606472)),
+                );
                 kit.set(
                     Form::Cube,
                     &m,
-                    [side * 4.0, 5.1, 0.0],
+                    [side * (w.half + 0.55), 5.1, 0.0],
                     [0.7, 0.06, 0.12],
                     bright(rgb(0xffd9a0), 1.2),
                 );
-                kit.halo(&m, [side * 3.8, 5.0, 0.0], [0.9; 3], rgb(0xffc070), 0.12);
+                kit.halo(&m, [side * (w.half + 0.35), 5.0, 0.0], [0.9; 3], rgb(0xffc070), 0.12);
             }
         }
         Place::Peaks => {
@@ -569,30 +646,50 @@ fn object(kit: &mut Kit, w: &Walk<'_>, k: i64, side: f32, d: &mut Dice, base: &d
 }
 
 /// Poussière d'étoiles, neige, bulles, braises : ce qui donne la vitesse.
+/// Ce qui flotte au bord de la route. Le long d'un passage, chaque grain suit le décor où il se trouve.
 fn motes(kit: &mut Kit, w: &Walk<'_>) {
-    let (every, color, size, long, power) = match w.place {
-        Place::Auto | Place::Space => (3.0, 0xbcd0ff, 0.05, 1.6, 0.8),
-        Place::Neon => (4.0, 0xff70d0, 0.05, 2.2, 0.9),
-        Place::Peaks => (1.6, 0xffffff, 0.10, 0.10, 0.9),
-        Place::Deep => (2.6, 0xc8f8ff, 0.16, 0.16, 0.8),
-        Place::Volcano => (1.8, 0xff7a20, 0.09, 0.09, 2.2),
-        _ => return,
-    };
-    let first = (w.run / every).ceil() as i64;
-    for k in first..first + (130.0 / every) as i64 {
-        let mut d = Dice(w.route.seed ^ (k as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93));
-        let [a, b, c] = [d.unit(), d.unit(), d.unit()];
-        let p = w.route.pose(w.route.when(k as f32 * every));
-        let base = frame(p.right, p.up, p.ahead, p.at);
-        let x = if a < 0.5 { -5.0 - a * 28.0 } else { 5.0 + (a - 0.5) * 28.0 };
-        let drift = match w.place {
-            Place::Peaks => 13.0 - (w.time * 1.6 + b * 16.0) % 16.0,
-            Place::Deep => (w.time * 1.2 + b * 16.0) % 16.0 - 4.0,
-            Place::Volcano => (w.time * 2.4 + b * 18.0) % 18.0 - 6.0,
-            _ => b * 15.0 - 3.0,
+    let here = w.here.place(w.run + 65.0);
+    for place in [w.here.from, w.here.to].into_iter().take(1 + usize::from(w.here.from != w.here.to)) {
+        let (every, color, size, long, power) = match place {
+            Place::Auto | Place::Space => (3.0, 0xbcd0ff, 0.05, 1.6, 0.8),
+            Place::Neon => (4.0, 0xff70d0, 0.05, 2.2, 0.9),
+            Place::Peaks => (1.6, 0xffffff, 0.10, 0.10, 0.9),
+            Place::Deep => (2.6, 0xc8f8ff, 0.16, 0.16, 0.8),
+            Place::Volcano => (1.8, 0xff7a20, 0.09, 0.09, 2.2),
+            _ => continue,
         };
-        let sway = (w.time * 1.3 + c * 20.0).sin() * if long > 1.0 { 0.0 } else { 0.7 };
-        kit.halo(&base, [x + sway, drift, 0.0], [size, size, long], rgb(color), power * (0.6 + c));
+        let first = (w.run / every).ceil() as i64;
+        for k in first..first + (130.0 / every) as i64 {
+            let run = k as f32 * every;
+            if w.here.place(run) != place {
+                continue;
+            }
+            let mut d = Dice(w.route.seed ^ (k as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93));
+            let [a, b, c] = [d.unit(), d.unit(), d.unit()];
+            let p = w.route.pose(w.route.when(run));
+            let base = frame(p.right, p.up, p.ahead, p.at);
+            let x = if a < 0.5 { -5.0 - a * 28.0 } else { 5.0 + (a - 0.5) * 28.0 };
+            let drift = match place {
+                Place::Peaks => 13.0 - (w.time * 1.6 + b * 16.0) % 16.0,
+                Place::Deep => (w.time * 1.2 + b * 16.0) % 16.0 - 4.0,
+                Place::Volcano => (w.time * 2.4 + b * 18.0) % 18.0 - 6.0,
+                _ => b * 15.0 - 3.0,
+            };
+            let sway = (w.time * 1.3 + c * 20.0).sin() * if long > 1.0 { 0.0 } else { 0.7 };
+            kit.halo(&base, [x + sway, drift, 0.0], [size, size, long], rgb(color), power * (0.6 + c));
+        }
+    }
+    // Pluie, sous les ciels qui en donnent.
+    let wet = matches!(here, Place::Neon | Place::Ocean | Place::City | Place::Desert);
+    let drops = if wet { (w.here.rain * 120.0) as i64 } else { 0 };
+    let first = (w.run / 0.7).ceil() as i64;
+    for k in first..first + drops {
+        let mut d = Dice(w.route.seed ^ (k as u64).wrapping_mul(0xA076_1D64_78BD_642F));
+        let [a, b, c] = [d.unit(), d.unit(), d.unit()];
+        let p = w.route.pose(w.route.when(k as f32 * 0.7));
+        let base = frame(p.right, p.up, p.ahead, p.at);
+        let y = 15.0 - (w.time * 26.0 + b * 20.0) % 20.0;
+        kit.halo(&base, [(a - 0.5) * 34.0, y, 0.0], [0.025, 0.85, 0.025], rgb(0xb4ccee), 0.5 + 0.5 * c);
     }
 }
 

@@ -3,6 +3,7 @@
 //! Deux voies complémentaires : `live` décrit l'instant présent, `map` connaît tout le morceau.
 
 pub mod bands;
+pub mod hits;
 pub mod live;
 pub mod map;
 mod rhythm;
@@ -11,6 +12,7 @@ mod spectrum;
 pub mod tonal;
 
 pub use bands::Bands;
+pub use hits::Pulse;
 pub use live::{Extractor, SoundFrame};
 pub use map::{Moment, Mood, TrackMap};
 pub use rhythm::tempo;

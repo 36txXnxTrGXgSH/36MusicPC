@@ -3,6 +3,8 @@
 mod ambience;
 mod avatar;
 mod cards;
+mod climate;
+mod cue;
 pub mod engine;
 pub mod film;
 pub mod glisse;
@@ -78,6 +80,7 @@ pub struct Frame<'a> {
     pub title: &'a str,
     pub artist: &'a str,
     pub album: &'a str,
+    pub genre: &'a str,
     pub year: Option<i32>,
     pub quality: &'a str,
     pub cover: Option<Cover>,
@@ -206,10 +209,13 @@ pub fn registry() -> Vec<Box<dyn Visualizer>> {
         Box::new(ShaderVisual::new(Kind::Galaxy)),
         Box::new(ShaderVisual::new(Kind::Organic)),
         Box::new(ShaderVisual::new(Kind::Modern)),
+        Box::new(ShaderVisual::new(Kind::Mist)),
+        Box::new(ShaderVisual::new(Kind::Paint)),
         Box::new(ShaderVisual::new(Kind::Terrain)),
         Box::new(ShaderVisual::new(Kind::City)),
         Box::new(ShaderVisual::new(Kind::Tunnel)),
         Box::new(ShaderVisual::new(Kind::Sculpture)),
+        Box::new(ShaderVisual::new(Kind::House)),
         Box::new(ShaderVisual::new(Kind::Land)),
         Box::new(ShaderVisual::new(Kind::Swarm)),
         Box::new(ShaderVisual::new(Kind::Solid)),

@@ -303,12 +303,13 @@ pub struct Heard {
     energy: f32,
     pulse: f32,
     count: u32,
+    since: f32,
     fresh: bool,
 }
 
 impl Default for Heard {
     fn default() -> Self {
-        Self { bands: [0.0; 64], level: 0.0, energy: 0.0, pulse: 0.0, count: 0, fresh: true }
+        Self { bands: [0.0; 64], level: 0.0, energy: 0.0, pulse: 0.0, count: 0, since: 1.0, fresh: true }
     }
 }
 
@@ -345,12 +346,13 @@ impl Heard {
         self.energy = ease(self.energy, energy);
         let old = self.pulse;
         self.pulse = ease(self.pulse, pulse);
+        self.since += dt;
         if l.listens != Source::All && self.pulse > 0.6 && old <= 0.6 {
-            self.count = self.count.wrapping_add(1);
+            (self.count, self.since) = (self.count.wrapping_add(1), 0.0);
         }
         (out.bands, out.bass, out.energy, out.beat) = (self.bands, self.level, self.energy, self.pulse);
         if l.listens != Source::All {
-            out.beat_count = self.count;
+            (out.beat_count, out.since) = (self.count, self.since);
         }
         out
     }

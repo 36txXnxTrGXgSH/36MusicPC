@@ -1,5 +1,6 @@
 //! Mélangeur temps réel. Aucune allocation ni attente dans `render`.
 
+use super::blips::{Blips, Voice};
 use super::dsp::{AtomicF32, Biquad, Equalizer, Limiter, volume_curve};
 use super::tap::Tap;
 use rtrb::{Consumer, Producer};
@@ -66,68 +67,10 @@ pub struct MasterShared {
     pub blips: Blips,
 }
 
-#[derive(Debug, Default)]
-pub struct Blips {
-    /// Augmenter ce nombre fait entendre un son de touche.
-    pub hits: AtomicU32,
-    /// Écart entre deux battements du métronome, en millisecondes ; zéro : aucun.
-    pub metronome: AtomicU32,
-    /// Instant du dernier battement, selon `micros`, sur la même horloge que la position de lecture.
-    pub beat_at: AtomicU64,
-}
-
 /// Microsecondes écoulées depuis le premier appel.
 pub fn micros() -> u64 {
     static START: LazyLock<Instant> = LazyLock::new(Instant::now);
     START.elapsed().as_micros() as u64
-}
-
-/// Son bref qui s'éteint : une note pure très courte.
-#[derive(Default)]
-struct Voice {
-    seen: u32,
-    age: u32,
-    pitch: f32,
-    /// Trames avant le prochain battement.
-    beat: u32,
-}
-
-impl Voice {
-    fn play(&mut self, blips: &Blips, out: &mut [f32], rate: u32) {
-        let (rate, frames) = (rate.max(8000), out.len() / 2);
-        let hits = blips.hits.load(Ordering::Relaxed);
-        if hits != self.seen {
-            (self.seen, self.age, self.pitch) = (hits, 0, 1250.0);
-        }
-        let period = blips.metronome.load(Ordering::Relaxed) * (rate / 1000);
-        if period == 0 {
-            self.beat = 0;
-        }
-        let long = rate / 20;
-        if self.pitch == 0.0 && period == 0 {
-            return;
-        }
-        for (i, f) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-            if period > 0 {
-                if self.beat == 0 {
-                    (self.beat, self.age, self.pitch) = (period, 0, 1800.0);
-                    // La position de lecture vaut, en moyenne, le milieu du dernier bloc rendu.
-                    let shift = (i as f64 - frames as f64 / 2.0) / f64::from(rate) * 1e6;
-                    blips.beat_at.store((micros() as f64 + shift).max(1.0) as u64, Ordering::Release);
-                }
-                self.beat -= 1;
-            }
-            if self.pitch > 0.0 {
-                let t = self.age as f32 / rate as f32;
-                let s = (t * self.pitch * std::f32::consts::TAU).sin() * (-t * 160.0).exp() * 0.28;
-                *f = f.map(|v| (v + s).clamp(-1.0, 1.0));
-                self.age += 1;
-                if self.age > long {
-                    self.pitch = 0.0;
-                }
-            }
-        }
-    }
 }
 
 impl Default for MasterShared {
@@ -404,6 +347,7 @@ impl Mixer {
 
 #[cfg(test)]
 mod tests {
+    use super::super::blips::Sound;
     use super::*;
     use rtrb::RingBuffer;
 
@@ -464,7 +408,7 @@ mod tests {
         let mut out = vec![0.0; 4096];
         mixer.render(&mut out);
         assert!(out.iter().all(|s| *s == 0.0));
-        m.blips.hits.fetch_add(1, Ordering::Relaxed);
+        m.blips.ask(Sound::Tap);
         mixer.render(&mut out);
         assert!(out.iter().any(|s| s.abs() > 0.1));
         out.resize(9600, 0.0);

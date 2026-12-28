@@ -33,11 +33,15 @@ struct Uniforms {
   peaks: array<vec4f, 16>,
   // Mondes 3D : chemin parcouru, durée de l'image, tempo, élan de la caméra
   go: vec4f,
-  // première rangée, son décalage, première rangée à écrire, vrai s'il faut tout recommencer
+  // Mondes : première rangée, son décalage, première rangée à écrire, vrai s'il faut tout recommencer
   ground: vec4f,
   // œil et distance de netteté ; droite, haut et avant de l'image
   eye: vec4f, side: vec4f, up: vec4f, ahead: vec4f,
   view: mat4x4f, before: mat4x4f,
+  // Heure (0 à minuit, 0,5 à midi), nuages, pluie, dernier éclair (numéro, puis son âge sur 64)
+  sky: vec4f,
+  // Lieu quitté, lieu suivant, secondes avant d'y entrer, sol mouillé
+  land: vec4f,
 };
 @group(0) @binding(0) var<uniform> u: Uniforms;
 

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Argument de relance, suivi du nombre de reprises déjà faites.
 pub const RESUME: &str = "--reprise";
 /// Au-delà, le problème ne vient pas d'un incident passager.
-const LIMIT: u32 = 3;
+pub const LIMIT: u32 = 3;
 
 pub fn watch(device: &egui_wgpu::wgpu::Device, player: Arc<Player>, resumed: u32) {
     let done = AtomicBool::new(false);

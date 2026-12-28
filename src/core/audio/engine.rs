@@ -443,8 +443,7 @@ impl Engine {
     }
 
     fn any_playing(&self) -> bool {
-        self.decks.iter().any(|d| d.shared.playing.load(Ordering::Relaxed))
-            || self.master.blips.metronome.load(Ordering::Relaxed) > 0
+        self.decks.iter().any(|d| d.shared.playing.load(Ordering::Relaxed)) || self.master.blips.sounding()
     }
 
     fn open_media(&self, media: &Media) -> Result<Box<dyn Source>> {

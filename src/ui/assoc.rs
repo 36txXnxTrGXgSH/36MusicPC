@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW,
+    HKEY, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW,
     RegSetKeyValueW,
 };
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
@@ -57,12 +57,17 @@ fn write(key: &str, name: &str, value: &str) -> std::io::Result<()> {
 }
 
 fn read(key: &str, name: &str) -> Option<String> {
+    text(HKEY_CURRENT_USER, key, name)
+}
+
+/// Texte du registre.
+pub fn text(root: HKEY, key: &str, name: &str) -> Option<String> {
     let mut data = [0u16; 512];
     let mut size = (data.len() * 2) as u32;
     // SAFETY : le tampon et sa taille en octets correspondent.
     let r = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root,
             &HSTRING::from(key),
             &HSTRING::from(name),
             RRF_RT_REG_SZ,

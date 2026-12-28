@@ -25,6 +25,8 @@ pub struct View {
     pub map: Option<Arc<m36_analyse::TrackMap>>,
     pub moment: Moment,
     pub pace: Pace,
+    /// Palier imposé pendant une mesure.
+    pub fixed: Option<usize>,
     pub control: bool,
     pub stages: scenes::Stages,
     /// Place de l'image à l'écran, si elle est affichée.
@@ -45,6 +47,10 @@ pub struct View {
     paused_for: f32,
     /// Une autre fenêtre cache la nôtre, et dernière vérification.
     pub covered: (bool, Option<Instant>),
+    /// Dernière lecture de la fréquence de l'écran, et heure de la prochaine image.
+    seen: Option<Instant>,
+    due: Option<Instant>,
+    screen: f32,
     /// Dernière animation dessinée : passé un délai, sa mémoire est rendue.
     pub shown: Option<Instant>,
     clock: Clock,
@@ -59,6 +65,7 @@ impl View {
             map: None,
             moment: Moment::default(),
             pace: Pace::default(),
+            fixed: None,
             control: false,
             stages: scenes::Stages::load(scenes),
             rect: None,
@@ -71,6 +78,9 @@ impl View {
             life: 1.0,
             paused_for: 0.0,
             covered: (false, None),
+            seen: None,
+            due: None,
+            screen: 60.0,
             shown: None,
             clock: Clock::default(),
             memory: (None, 0.0),
@@ -78,7 +88,7 @@ impl View {
     }
 
     pub fn tier(&self) -> &'static Tier {
-        &TIERS[self.pace.tier()]
+        self.pace.allows()
     }
 }
 
@@ -133,24 +143,44 @@ impl App {
             }
         }
         v.moment = v.map.as_ref().map(|m| m.at(at)).unwrap_or_default();
-        if let Some(m) = &v.map
-            && self.state.playing
-        {
-            carte::follow(&mut v.sound.frame, m, &v.moment);
+        let pulse = self.config.ui.pulse;
+        match &v.map {
+            Some(m) if self.state.playing => carte::follow(&mut v.sound.frame, m, at, pulse),
+            _ => v.sound.frame.follow(pulse, None),
+        }
+        let wish = match self.config.ui.fps {
+            Fps::Thirty => 30.0,
+            Fps::Sixty => 60.0,
+            Fps::Screen => 0.0,
+        };
+        v.pace.tune(v.screen, wish);
+        if let Some(tier) = v.fixed {
+            if v.pace.tier() != tier {
+                v.pace.set(tier);
+            }
+            v.pace.step(self.dt, None);
+            return;
         }
         let auto = self.config.ui.quality == Quality::Auto && !trial;
+        // Le diaporama tient sa part même en qualité maximale : au-delà, il baisse d'un cran.
+        let full = self.config.ui.quality == Quality::High
+            && !trial
+            && self.config.ui.scene.is_none()
+            && self.config.ui.visual == "diaporama"
+            && !self.arcade.deep();
         match self.config.ui.quality {
             Quality::Auto => {}
-            Quality::High if v.pace.tier() != 0 => v.pace.set(0),
-            Quality::Medium if v.pace.tier() != pace::MEDIUM => v.pace.set(pace::MEDIUM),
-            Quality::Low if v.pace.tier() != pace::LOW => v.pace.set(pace::LOW),
+            Quality::High if full => {}
+            Quality::High if *v.tier() != TIERS[0] => v.pace.set(0),
+            Quality::Medium if *v.tier() != TIERS[pace::MEDIUM] => v.pace.set(pace::MEDIUM),
+            Quality::Low if *v.tier() != TIERS[pace::LOW] => v.pace.set(pace::LOW),
             _ => {}
         }
         // Une fenêtre d'essai cachée est ralentie par Windows : elle ne juge pas la carte.
-        let limit = share.clamp(1.0, 100.0) / 100.0;
+        let limit = if full { pace::MOST } else { share.clamp(1.0, 100.0) / 100.0 };
         let ppp = self.ctx.pixels_per_point();
         let area = v.rect.map_or(1.0, |r| r.area() * ppp * ppp);
-        if auto {
+        if auto || full {
             let name = match &self.config.ui.scene {
                 _ if self.arcade.deep() => "jeu".into(),
                 Some(s) => format!("scène {s}"),
@@ -159,12 +189,16 @@ impl App {
                     format!("{id} {}", self.config.ui.looks.get(id).map_or(0, |l| l.variant))
                 }
             };
-            v.pace.enter(&name, area, limit);
+            if full {
+                v.pace.enter_full(&format!("maximale {name}"));
+            } else {
+                v.pace.enter(&name, area, limit);
+            }
             if let Some(u) = v.meter.read(0.4) {
                 v.pace.weigh(u.gpu, limit, area, u.secs);
             }
         }
-        v.pace.step(self.dt, self.config.ui.fps == Fps::Thirty, auto.then_some((limit, area)));
+        v.pace.step(self.dt, (auto || full).then_some((limit, area)));
     }
 
     /// La musique s'arrête : les animations ralentissent, puis se figent et ne coûtent plus rien.
@@ -179,6 +213,17 @@ impl App {
     /// Cherche deux fois par seconde si une autre fenêtre cache entièrement la nôtre.
     pub fn watch_cover(&mut self, frame: &eframe::Frame) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let window = || match frame.window_handle().ok()?.as_raw() {
+            RawWindowHandle::Win32(w) => {
+                Some(windows::Win32::Foundation::HWND(w.hwnd.get() as *mut core::ffi::c_void))
+            }
+            _ => None,
+        };
+        // La fenêtre a pu changer d'écran.
+        if self.vue.seen.is_none_or(|t| t.elapsed() > Duration::from_secs(3)) {
+            self.vue.screen = window().and_then(crate::usage::refresh).unwrap_or(60.0);
+            self.vue.seen = Some(Instant::now());
+        }
         if self.trial() || self.vue.film.is_some() {
             self.vue.covered = (false, None);
             return;
@@ -186,13 +231,7 @@ impl App {
         if self.vue.covered.1.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
             return;
         }
-        let window = frame.window_handle().ok().and_then(|h| match h.as_raw() {
-            RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
-            _ => None,
-        });
-        let hidden = window.is_some_and(|w| {
-            crate::usage::covered(windows::Win32::Foundation::HWND(w as *mut core::ffi::c_void))
-        });
+        let hidden = window().is_some_and(crate::usage::covered);
         self.vue.covered = (hidden, Some(Instant::now()));
     }
 
@@ -220,26 +259,27 @@ impl App {
     }
 
     /// Demande l'image suivante, au rythme choisi.
-    pub fn schedule(&self, ctx: &egui::Context) {
+    pub fn schedule(&mut self, ctx: &egui::Context) {
         if self.vue.covered.0 {
             // Personne ne voit l'image : il suffit de guetter le retour de la fenêtre.
             ctx.request_repaint_after(Duration::from_millis(400));
             return;
         }
-        let slow = self.config.ui.fps == Fps::Thirty || self.vue.tier().slow;
-        // L'écran fixe le rythme exact ; ces délais écartent seulement les images de trop.
-        let gap = match self.config.ui.fps {
-            _ if slow => 28.0,
-            Fps::Screen => 0.0,
-            // Soixante sur un écran à 60 Hz, 55 à 165 Hz : une image sur trois, donc régulières.
-            _ => 13.0,
-        };
-        let left = gap / 1000.0 - self.last_paint().elapsed().as_secs_f32();
-        if left <= 0.001 {
-            ctx.request_repaint();
-        } else {
-            ctx.request_repaint_after(Duration::from_secs_f32(left));
+        let step = Duration::from_secs_f32(self.vue.pace.interval());
+        // Chaque image part à l'heure de la précédente plus un nombre entier de balayages : un réveil
+        // en retard ne décale pas la suite.
+        let now = Instant::now();
+        let mut due = self.vue.due.unwrap_or(now);
+        if due <= now + Duration::from_millis(1) {
+            due += step;
+            if due <= now {
+                due = now + step;
+            }
         }
+        // Une cadence plus vive vient d'être choisie.
+        due = due.min(now + step);
+        self.vue.due = Some(due);
+        ctx.request_repaint_after(due - now);
     }
 }
 

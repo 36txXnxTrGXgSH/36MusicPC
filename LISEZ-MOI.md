@@ -4,7 +4,7 @@ Lecteur et gestionnaire de musique pour Windows. Tout reste sur l'ordinateur : p
 
 ## Démarrer
 
-- **Installateur** : `36MusicPC-1.4.1.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
+- **Installateur** : `36MusicPC-1.7.0.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
 - **Version portable** : décompresser le zip et lancer `36musicpc.exe`. Données dans le dossier `donnees` voisin.
 - **Depuis les sources** : `demarrer.bat`.
 
@@ -48,15 +48,21 @@ Ouvrez « À l'écoute » en grand (F), puis faites un **clic droit sur l'image*
 
 **Familles** : Classiques, Animations 2D, Animations 3D, Époques, Jeu vidéo, Images et textes, Mes scènes. Tous les menus suivent ce rangement.
 
-**Plateforme** (famille Jeu vidéo) : un petit héros en gros pixels court tout seul, saute en rythme et ramasse des notes. Huit environnements : prairie, souterrain, neige, forêt la nuit, désert, château, ciel et plage. « Voyage » en change à chaque partie du morceau.
+**Plateforme** (famille Jeu vidéo) : un petit héros en gros pixels court tout seul, saute en rythme et ramasse des notes. Dix environnements : prairie, souterrain, neige, forêt, désert, château, ciel, plage, ville et gothique. « Voyage » les enchaîne : le nouveau décor arrive par la droite, sans coupure, même quand le morceau change. Le jour passe, le temps aussi ; le genre du morceau, ou à défaut son énergie, oriente les lieux et la météo.
+
+**Maison 3D** : une rue vivante. Le jour, les stores, les fleurs et les passants suivent la musique ; la nuit, chaque appartement s'allume à sa façon : lampe, néon, télévision, boule à facettes… Variantes : « Jour et nuit », « Nuit de fête », « Belle journée », « Orage ».
+
+**Buée** : un miroir de douche. « Buée » laisse deviner ce qu'il y a derrière, « Miroir essuyé » l'efface en partie ou en entier, « Dessins au doigt » trace des formes. **Peinture** : toiles abstraites, différentes à chaque fois : gestes, éclaboussures, aquarelle, formes. Buée et peinture existent aussi pour vos images, dans le diaporama.
 
 **Scènes** : 29 scènes mélangent plusieurs animations. « Selon la musique » choisit d'après le tempo, la tonalité et l'énergie, et change sur un temps fort. La table visuelle règle chaque couche : opacité, mélange, bande du son écoutée. Une scène modifiée est enregistrée à part ; l'originale reste disponible.
 
 **Styles** : années 70, 80 et 2000, moderne, organique, et des mondes en 3D. Le monde vient du son du morceau : le même titre redonne toujours le même.
 
+**Rythme suivi** : dans « Variantes et couleurs » ou au clic droit, choisissez ce qui fait battre les animations : tempo, grosse caisse, caisse claire, batterie, charleston, basse, voix et mélodie, ou drops. « Automatique » prend dans chaque passage ce qui porte le mieux le rythme, et l'affiche. Un voyant bat à côté de chaque choix : prenez celui qui tombe juste à l'oreille. Un drop accélère aussi l'animation un instant.
+
 **Consommation** : Réglages → Affichage → « Carte graphique au plus », 5 % par défaut, le double pour la 3D. La qualité et la cadence s'ajustent pour s'en approcher. En plein écran sur un très grand écran, afficher l'image dépasse déjà ce chiffre. Quand la musique s'arrête ou que la fenêtre est cachée, les animations se figent et ne consomment plus rien. F3 montre la consommation en direct.
 
-**Diaporama** : Réglages → Affichage → « Choisir les images… ». Prenez une image, tout son dossier sera utilisé. Douze effets, dont « Silhouette en spectre » : le contour du sujet devient une barre de spectre. Le sujet est repéré sans IA ; s'il n'est pas net, un autre effet prend le relais.
+**Diaporama** : Réglages → Affichage → « Choisir les images… ». Prenez une image, tout son dossier sera utilisé. Quarante-cinq effets, rangés en sept rayons dans « Variantes et couleurs » : image entière, manga et BD, contours, matières (buée, papier, peinture), découpée, plusieurs images, jeux. « Automatique » en change à chaque image. Avec « Silhouette en spectre », le contour du sujet devient une barre de spectre. Le sujet est repéré sans IA ; s'il n'est pas net, un autre effet prend le relais.
 
 Formats lus : JPEG, PNG, WebP, GIF, BMP, TIFF, TGA, ICO, QOI, PNM, DDS, HDR, EXR, Farbfeld et SVG. Les GIF, WebP et PNG animés bougent. HEIC, AVIF, JPEG XL et photos RAW si Windows sait les ouvrir.
 
@@ -80,13 +86,13 @@ Avec un fondu, les formats compressés doivent être encodés à nouveau ; l'app
 
 Touche J, avec un titre de la bibliothèque en cours.
 
-- **Pistes** : des notes avancent, une touche par piste, écrite sous chacune.
-- **Cibles** : des cercles à toucher quand l'anneau se referme, à la souris ou au doigt.
-- **Glisse** : une route en 3D sculptée par le morceau ; elle monte quand il se calme, plonge et accélère quand il s'emballe. « Assortir » : rassemblez trois blocs de la même couleur. « Esquiver » : prenez les colorés, évitez les gris. Huit décors, ou un choisi d'après le morceau ; six véhicules, dans la couleur de votre choix.
+- **Pistes** : cinq couleurs au plus. Façon « Guitare » : tenez la frette, puis grattez ; façon « Direct » : la touche suffit. Un geste un peu tôt ou un peu tard compte encore, pour un peu moins de points. Accords, notes tenues, notes liées, série jusqu'à × 4. Les suites d'étoiles chargent une énergie qui double le score. La jauge de rock vide arrête le morceau.
+- **Cibles** : des cercles à toucher quand l'anneau se referme, des tracés à suivre, des roues à tourner, à la souris ou au doigt. Deux autres modes : « Tambour » et « Récolte ». Sept modificateurs, du plus doux au plus dur.
+- **Glisse** : une route en 3D sculptée par le morceau ; elle monte quand il se calme, plonge et accélère quand il s'emballe. Rassemblez trois blocs de la même couleur ; une grille vide à la fin rapporte 25 % de plus. Six règles : « Assortir », « Esquive » (éviter tous les blocs), « Mono », « Porteur », « Gomme », « Mélangeur ». Huit décors, au choix ; « Selon la musique » les traverse l'un après l'autre, sans coupure, avec le jour, la nuit et la pluie. Six véhicules, dans la couleur de votre choix.
 
 **Touches** : « Touches… », dans le menu des jeux, change celles de chaque jeu. Glisse se joue aussi à la souris, au doigt ou à la manette.
 
-Quatre niveaux, une démonstration, et le meilleur score gardé par titre. Les notes viennent du son du morceau : même titre, même partie. Une manette convient aussi.
+Quatre niveaux, une démonstration, et les cinq meilleurs scores gardés par titre, règle et niveau. Le bouton « Règles » explique chaque jeu. Les notes viennent du son du morceau : même titre, même partie. Une manette convient aussi.
 
 Si vos coups semblent décalés, surtout avec un casque Bluetooth, choisissez « Caler le son » : huit battements suffisent, et le réglage est gardé pour cet appareil.
 
@@ -111,3 +117,7 @@ Les commandes simples écrites avec Ctrl+K marchent sans rien ajouter. L'applica
 ## Développer
 
 Lire `CONTEXT.md`, puis la spec du domaine dans `specs/`. `empaqueter.ps1` fabrique l'installateur et le zip dans `dist/`.
+
+## Licence
+
+Logiciel propriétaire, tous droits réservés. Utilisation personnelle gratuite, sans modification. Texte complet dans `LICENSE` ; composants tiers dans `NOTICE.md` et `LICENCES-TIERCES.txt`.

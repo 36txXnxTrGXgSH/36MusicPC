@@ -112,7 +112,9 @@ fn maps_of_real_tracks() {
 #[ignore = "demande la variable M36_MUSIQUE"]
 fn games_on_real_tracks() {
     use m36_core::library::carte;
-    use m36_jeux::{Level, aim, lanes};
+    use m36_jeux::glide::Rules;
+    use m36_jeux::tune::Mods;
+    use m36_jeux::{Level, aim, catch, drum, glide, lanes, pick};
     let music = std::path::PathBuf::from(std::env::var("M36_MUSIQUE").unwrap());
     let all: Vec<_> = std::fs::read_dir(music)
         .unwrap()
@@ -120,52 +122,86 @@ fn games_on_real_tracks() {
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| ["mp3", "flac", "m4a", "ogg"].iter().any(|x| e == *x)))
         .collect();
-    // Par niveau : notes par seconde, part de notes tenues, part de la piste la plus chargée.
-    let mut sums = [[0.0f64; 6]; 4];
+    const NAMES: [&str; 15] = [
+        "notes/s",
+        "tenues %",
+        "accords %",
+        "liées %",
+        "étoiles %",
+        "piste la plus chargée %",
+        "cibles/s",
+        "trajets %",
+        "roues",
+        "tambour/s",
+        "bleues %",
+        "fruits/s",
+        "blocs assortis %",
+        "débordements",
+        "refrain %",
+    ];
+    let mut sums = [[0.0f64; NAMES.len()]; 4];
     let (mut done, mut poor) = (0, 0);
     for p in all.iter().step_by((all.len() / 24).max(1)) {
         let Ok(Some(m)) = carte::build(p, &|| true) else { continue };
         let secs = f64::from(m.duration_ms) / 1000.0;
         done += 1;
         for level in Level::ALL {
-            let c = lanes::chart(&m, level);
-            let t = aim::chart(&m, level);
-            let mut run = lanes::Run::new(c.clone(), level);
-            let mut hunt = aim::Run::new(t.clone(), level);
+            let mut run = lanes::Run::new(lanes::chart(&m, level), level, false);
+            let mut hunt = aim::Run::new(aim::chart(&m, level), level, Mods::default());
+            let mut beat = drum::Run::new(drum::chart(&m, level), level, Mods::default());
+            let falls = catch::chart(&hunt.targets, m.seed);
+            let mut crop = catch::Run::new(falls, level, Mods::default());
+            let mut ride = glide::Run::new(glide::chart(&m, level, Rules::Match), Rules::Match);
+            let mut ship = glide::Ship::default();
             let mut ms = 0.0;
-            while ms < f64::from(m.duration_ms) + 500.0 {
+            while ms < f64::from(m.duration_ms) + 3000.0 {
                 run.demo(ms);
                 hunt.demo(ms);
+                beat.demo(ms);
+                crop.demo(ms, 0.0166);
+                ship.point(f32::from(ride.advice(ms, ship.x)));
+                ship.step(0.0166);
+                ride.advance(ms, ship.x);
                 ms += 16.6;
             }
-            assert!(run.over() && hunt.over());
-            assert_eq!((run.sheet.counts[2], hunt.sheet.counts[2]), (0, 0));
-            let n = c.notes.len().max(1) as f64;
-            let most =
-                (0..c.lanes).map(|l| c.notes.iter().filter(|n| usize::from(n.lane) == l).count()).max();
-            poor += usize::from(n / secs < 0.3);
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            assert!(run.over() && hunt.over() && beat.over() && crop.over() && ride.over(), "{name}");
+            let bad = [&run.sheet, &hunt.sheet, &beat.sheet, &crop.sheet].map(|s| s.counts[3]);
+            assert_eq!((bad, run.tally.wrong), ([0; 4], 0), "{name} {level:?}");
+            let lost = [run.sheet.lost, hunt.sheet.lost, beat.sheet.lost, crop.sheet.lost];
+            assert_eq!(lost, [false; 4], "{name} {level:?}");
+            let notes = &run.chart.notes;
+            let part = |n: usize, of: usize| n as f64 * 100.0 / of.max(1) as f64;
+            let share =
+                |f: &dyn Fn(&lanes::Note) -> bool| part(notes.iter().filter(|n| f(n)).count(), notes.len());
+            let most = (0..run.chart.lanes).map(|l| share(&|n| n.frets & (1 << l) != 0)).fold(0.0, f64::max);
+            let hot: u32 = pick::peaks(&m).iter().map(|r| r.end - r.start).sum();
+            poor += usize::from(notes.len() as f64 / secs < 0.3);
             for (s, v) in sums[level as usize].iter_mut().zip([
-                n / secs,
-                c.notes.iter().filter(|n| n.length > 0).count() as f64 / n,
-                most.unwrap_or(0) as f64 / n,
-                t.len() as f64 / secs,
-                t.iter().filter(|t| t.length > 0).count() as f64 / t.len().max(1) as f64,
-                c.notes.windows(2).filter(|w| w[0].ms == w[1].ms).count() as f64 / n,
+                notes.len() as f64 / secs,
+                share(&|n| n.length > 0),
+                share(&|n| n.frets.count_ones() > 1),
+                share(&|n| n.linked),
+                share(&|n| n.star.is_some()),
+                most,
+                hunt.targets.len() as f64 / secs,
+                part(hunt.targets.iter().filter(|t| t.path()).count(), hunt.targets.len()),
+                hunt.targets.iter().filter(|t| t.wheel).count() as f64,
+                beat.notes.len() as f64 / secs,
+                part(beat.notes.iter().filter(|n| n.rim).count(), beat.notes.len()),
+                crop.falls.len() as f64 / secs,
+                part(ride.tally.cleared as usize, ride.tally.taken as usize),
+                f64::from(ride.tally.spills),
+                f64::from(hot) / secs / 10.0,
             ]) {
                 *s += v;
             }
         }
     }
-    for (level, s) in Level::ALL.iter().zip(sums) {
-        let [a, b, c, d, e, f] = s.map(|v| v / f64::from(done));
-        println!(
-            "{:9} pistes : {a:.2} notes/s, {:.0} % tenues, {:.0} % doubles, piste la plus chargée {:.0} % ; cibles : {d:.2}/s, {:.0} % trajets",
-            level.name(),
-            b * 100.0,
-            f * 100.0,
-            c * 100.0,
-            e * 100.0
-        );
+    println!("{:26}{:>10}{:>10}{:>10}{:>10}", "", "Facile", "Normal", "Difficile", "Expert");
+    for (i, name) in NAMES.iter().enumerate() {
+        let v = sums.map(|s| s[i] / f64::from(done.max(1)));
+        println!("{name:26}{:10.2}{:10.2}{:10.2}{:10.2}", v[0], v[1], v[2], v[3]);
     }
     println!("{done} morceaux, {poor} parties trop vides");
 }

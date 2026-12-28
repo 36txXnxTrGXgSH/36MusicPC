@@ -12,20 +12,50 @@ pub struct Canvas {
     pub w: i32,
     pub h: i32,
     pub px: Vec<Color32>,
+    /// Lumière du moment, sur 256 : elle teinte tout ce qui est dessiné.
+    pub tint: [u16; 3],
 }
+
+/// Plein jour : les couleurs telles quelles.
+pub const PLAIN: [u16; 3] = [256; 3];
 
 impl Canvas {
     pub fn new(w: usize, h: usize) -> Self {
-        Self { w: w as i32, h: h as i32, px: vec![Color32::TRANSPARENT; w * h] }
+        Self { w: w as i32, h: h as i32, px: vec![Color32::TRANSPARENT; w * h], tint: PLAIN }
+    }
+
+    fn lit(&self, color: Color32) -> Color32 {
+        if self.tint == PLAIN {
+            return color;
+        }
+        let [r, g, b] = [(color.r(), 0), (color.g(), 1), (color.b(), 2)]
+            .map(|(v, i)| ((u32::from(v) * u32::from(self.tint[i])) >> 8).min(255) as u8);
+        Color32::from_rgb(r, g, b)
+    }
+
+    /// Dessine sans la teinte du moment : ce qui éclaire par soi-même.
+    pub fn glow(&mut self, f: impl FnOnce(&mut Self)) {
+        let tint = std::mem::replace(&mut self.tint, PLAIN);
+        f(self);
+        self.tint = tint;
+    }
+
+    /// Éclaire un point déjà dessiné.
+    pub fn shine(&mut self, x: i32, y: i32, color: Color32, k: f32) {
+        if (0..self.w).contains(&x) && (0..self.h).contains(&y) {
+            let p = &mut self.px[(y * self.w + x) as usize];
+            *p = crate::mix(*p, color, k);
+        }
     }
 
     pub fn dot(&mut self, x: i32, y: i32, color: Color32) {
         if (0..self.w).contains(&x) && (0..self.h).contains(&y) {
-            self.px[(y * self.w + x) as usize] = color;
+            self.px[(y * self.w + x) as usize] = self.lit(color);
         }
     }
 
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Color32) {
+        let color = self.lit(color);
         let (a, b) = (x.clamp(0, self.w), (x + w).clamp(0, self.w));
         for y in y.clamp(0, self.h)..(y + h).clamp(0, self.h) {
             let row = (y * self.w) as usize;

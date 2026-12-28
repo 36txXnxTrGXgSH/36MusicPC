@@ -7,6 +7,7 @@
 pub mod decor;
 pub mod forms;
 pub mod route;
+pub mod trip;
 
 use crate::engine::Target;
 use bytemuck::{Pod, Zeroable};
@@ -15,10 +16,11 @@ use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor,
 use forms::{Corner, Form, Kit, Piece, blend, block, bright, matte, put, rgb, times};
 use glam::camera::lh::{proj, view};
 use glam::{Affine3A, Mat3A, Quat, Vec3, Vec3A};
-use m36_jeux::glide::{Craft, LANES, Place, ROWS, Rules, Run, Ship};
+use m36_jeux::glide::{COLORS, Craft, FROZEN, LANES, Place, ROWS, Rules, Run, Ship};
 use route::{Pose, Route};
 use std::ops::Range;
 use std::sync::Mutex;
+use trip::Trip;
 
 const SAMPLES: u32 = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -46,7 +48,7 @@ pub struct Scene<'a> {
     pub ship: &'a Ship,
     /// Instant dessiné, en millisecondes.
     pub ms: f64,
-    pub place: Place,
+    pub trip: &'a Trip,
     pub craft: Craft,
     /// Couleur du véhicule.
     pub paint: egui::Color32,
@@ -54,6 +56,8 @@ pub struct Scene<'a> {
     pub music: [f32; 4],
     pub time: f32,
     pub bursts: &'a [Burst],
+    /// Une voie vide de plus de chaque côté.
+    pub wide: bool,
     /// Pixels calculés au plus ; l'image est ensuite agrandie.
     pub pixels: f32,
     /// Halo.
@@ -77,6 +81,9 @@ struct Globals {
     toward: [f32; 4],
     soil: [f32; 4],
     soil2: [f32; 4],
+    trip: [f32; 4],
+    next: [f32; 4],
+    next2: [f32; 4],
 }
 
 #[repr(C)]
@@ -100,21 +107,26 @@ pub struct Shot {
     light: Vec<(Form, Piece)>,
 }
 
-/// Du froid au chaud : violet, bleu, vert, orange, rouge.
+/// Du froid au chaud : violet, bleu, vert, jaune, orange, rouge. La même liste est dans
+/// `glisse.wgsl`.
+const WARM: [[f32; 3]; COLORS] = [
+    [0.36, 0.08, 0.95],
+    [0.04, 0.32, 1.0],
+    [0.03, 0.80, 0.34],
+    [1.0, 0.80, 0.06],
+    [1.0, 0.36, 0.02],
+    [1.0, 0.05, 0.08],
+];
+
 pub fn warm(heat: f32) -> [f32; 3] {
-    const C: [[f32; 3]; 5] =
-        [[0.34, 0.10, 0.95], [0.05, 0.35, 1.0], [0.03, 0.85, 0.38], [1.0, 0.62, 0.05], [1.0, 0.10, 0.10]];
-    let k = heat.clamp(0.0, 1.0) * 4.0;
-    let i = (k as usize).min(3);
-    blend(C[i], C[i + 1], k - i as f32)
+    let k = heat.clamp(0.0, 1.0) * (COLORS - 1) as f32;
+    let i = (k as usize).min(COLORS - 2);
+    blend(WARM[i], WARM[i + 1], k - i as f32)
 }
 
-/// Couleur d'un bloc ; en « Esquiver », celle de la route.
+/// Couleur d'un bloc ; en « Mono », celle de la route.
 fn shade(rules: Rules, color: u8, heat: f32) -> [f32; 3] {
-    match rules {
-        Rules::Match => warm(f32::from(color) / 4.0),
-        Rules::Dodge => warm(heat),
-    }
+    if rules == Rules::Mono { warm(heat) } else { WARM[usize::from(color).min(COLORS - 1)] }
 }
 
 fn frame(p: &Pose) -> Affine3A {
@@ -130,8 +142,11 @@ fn side(lane: f32) -> f32 {
 
 impl Shot {
     pub fn new(s: &Scene<'_>, size: [f32; 2]) -> Self {
-        let mood = decor::mood(s.place);
         let here = s.route.pose(s.ms);
+        let trip = s.trip.here(here.run, s.ms);
+        let mood = decor::mood(&trip);
+        let next = decor::soils(trip.to);
+        let first = decor::soils(trip.from);
         let reach = mood.clear * 1.4;
         let along = |run: f32| s.route.pose(s.route.when(run));
         let [bass, _, _, beat] = s.music;
@@ -161,25 +176,29 @@ impl Shot {
             right: v4((right * half * ratio).into(), 0.0),
             up: v4((up * half).into(), 0.0),
             ahead: v4(ahead.into(), here.heat),
-            size: [small[0] as f32, small[1] as f32, s.place as u8 as f32, f32::from(u8::from(s.rich))],
+            size: [small[0] as f32, small[1] as f32, trip.from as u8 as f32, f32::from(u8::from(s.rich))],
             music: s.music,
             ship: v4(here.at.into(), here.run),
             low: v4(mood.low, 1.0 / mood.clear),
-            high: v4(mood.high, 0.0),
+            high: v4(mood.high, half_road(s.wide)),
             sun: v4(mood.sun, slope),
             toward: v4(mood.toward.into(), mood.ambient),
-            soil: v4(mood.soil, 0.0),
-            soil2: v4(mood.soil2, 0.0),
+            soil: v4(first[0], trip.night()),
+            soil2: v4(first[1], trip.cloud),
+            trip: [trip.to as u8 as f32, trip.border, trip.share, trip::FADE],
+            next: v4(next[0], 0.0),
+            next2: v4(next[1], 0.0),
         };
 
         let mut kit = Kit::default();
         let walk = decor::Walk {
             route: s.route,
-            place: s.place,
+            here: trip,
             run: here.run,
             time: s.time,
             music: s.music,
             reach,
+            half: half_road(s.wide),
         };
         decor::scenery(&mut kit, &walk);
         blocks(&mut kit, s, here.run + reach);
@@ -192,8 +211,19 @@ impl Shot {
             Quat::from_rotation_z(-lean * 0.55) * Quat::from_rotation_y(lean * 0.22),
             [1.0; 3],
         );
-        let paint = [0, 1, 2].map(|i| (f32::from(s.paint.to_array()[i]) / 255.0).powf(2.2).max(0.02));
-        decor::craft(&mut kit, &base, s.craft, paint, here.heat * 0.6 + bass * 0.5, s.time);
+        let mut paint = [0, 1, 2].map(|i| (f32::from(s.paint.to_array()[i]) / 255.0).powf(2.2).max(0.02));
+        let stuck = (s.run.stuck(s.ms) / FROZEN).min(1.0) as f32;
+        let mut push = here.heat * 0.6 + bass * 0.5;
+        if stuck > 0.0 {
+            // Bloqué : véhicule éteint dans une cage qui rétrécit.
+            (paint, push) = (paint.map(|v| v * 0.12), 0.0);
+            let cage = put(&base, [0.0, 0.1, 0.0], Quat::from_rotation_y(s.time * 2.0), [1.0 + stuck; 3]);
+            for turn in [0.0, 1.05, 2.09] {
+                let ring = cage * Affine3A::from_quat(Quat::from_rotation_y(turn));
+                kit.add(Form::Ring, ring, bright(rgb(0xff3020), 0.6 + stuck));
+            }
+        }
+        decor::craft(&mut kit, &base, s.craft, paint, push, s.time);
         // Ombre portée : elle dit sur quelle voie on se trouve.
         let shadow = put(&frame(&here), [side(s.ship.x), 0.02, -0.1], Quat::IDENTITY, [0.7, 0.012, 1.15]);
         kit.add(Form::Ball, shadow, matte([0.0; 3]));
@@ -203,25 +233,25 @@ impl Shot {
         Self {
             globals,
             size: small,
-            road: road(&along, here.run, reach),
-            soil: if s.place == Place::Space { Vec::new() } else { soil(&along, here.run, reach) },
+            road: road(&along, here.run, reach, half_road(s.wide)),
+            soil: if trip.from == Place::Space && trip.to == Place::Space {
+                Vec::new()
+            } else {
+                soil(&along, here.run, reach)
+            },
             solid: kit.solid,
             light: kit.light,
         }
     }
 }
 
-/// Coupe de la route : écart et hauteur de chaque point, en mètres.
-const PROFILE: [[f32; 2]; 8] = [
-    [-4.0, -0.55],
-    [-4.0, 0.26],
-    [-3.5, 0.26],
-    [-3.45, 0.0],
-    [3.45, 0.0],
-    [3.5, 0.26],
-    [4.0, 0.26],
-    [4.0, -0.55],
-];
+/// Demi-largeur du sol de la route, en mètres.
+fn half_road(wide: bool) -> f32 {
+    3.45 + if wide { LANE } else { 0.0 }
+}
+
+/// Coupe de la route : écart au bord du sol, puis hauteur, en mètres.
+const PROFILE: [[f32; 2]; 4] = [[0.55, -0.55], [0.55, 0.26], [0.05, 0.26], [0.0, 0.0]];
 
 /// Relie des rangées de points en triangles.
 fn weave(rows: &[Vec<Skin>]) -> Vec<Skin> {
@@ -234,7 +264,7 @@ fn weave(rows: &[Vec<Skin>]) -> Vec<Skin> {
     out
 }
 
-fn road(along: &dyn Fn(f32) -> Pose, run: f32, reach: f32) -> Vec<Skin> {
+fn road(along: &dyn Fn(f32) -> Pose, run: f32, reach: f32, half: f32) -> Vec<Skin> {
     let first = ((run - 15.0) / ROAD_STEP).floor();
     let rows: Vec<Vec<Skin>> = (0..=((reach + 15.0) / ROAD_STEP) as usize)
         .map(|i| {
@@ -248,7 +278,9 @@ fn road(along: &dyn Fn(f32) -> Pose, run: f32, reach: f32) -> Vec<Skin> {
                 beat: p.beat,
                 up: p.up.into(),
             };
-            PROFILE.into_iter().map(point).collect()
+            let left = PROFILE.into_iter().map(|[x, y]| [-half - x, y]);
+            let right = PROFILE.into_iter().rev().map(|[x, y]| [half + x, y]);
+            left.chain(right).map(point).collect()
         })
         .collect();
     weave(&rows)
@@ -290,6 +322,23 @@ fn blocks(kit: &mut Kit, s: &Scene<'_>, far: f32) {
                 let skin = block(color, 0.12 + s.music[3] * 0.45);
                 kit.set(Form::Block, &base, [x, up, 0.0], [0.82, 0.4, 0.92], skin);
             }
+            None if s.run.rules == Rules::Avoid => {
+                // Un mur sombre cerné d'une lueur qui suit la route et bat avec la musique.
+                let hot = warm(0.35 + p.heat * 0.65);
+                kit.set(Form::Block, &base, [x, 0.80, 0.0], [0.96, 0.80, 0.42], block(times(hot, 0.10), 0.0));
+                let glow = bright(hot, 0.7 + s.music[3] * 0.9);
+                for up in [0.10, 1.52] {
+                    kit.set(Form::Cube, &base, [x, up, -0.43], [0.90, 0.045, 0.04], glow);
+                }
+                for k in [-0.86, 0.86] {
+                    kit.set(Form::Cube, &base, [x + k, 0.81, -0.43], [0.045, 0.72, 0.04], glow);
+                }
+                // Une croix : on ne prend pas ce bloc.
+                for turn in [-0.7, 0.7] {
+                    let bar = put(&base, [x, 0.81, -0.43], Quat::from_rotation_z(turn), [0.44, 0.055, 0.04]);
+                    kit.add(Form::Cube, bar, glow);
+                }
+            }
             None => {
                 // Un gris est plus haut, sombre, avec deux feux : il se reconnaît sans la couleur.
                 kit.set(Form::Block, &base, [x, 0.72, 0.0], [0.92, 0.72, 0.42], block(rgb(0x4a4c56), 0.0));
@@ -305,11 +354,14 @@ fn blocks(kit: &mut Kit, s: &Scene<'_>, far: f32) {
 /// Grille des blocs pris, posée sur la route derrière le véhicule.
 fn grid(kit: &mut Kit, s: &Scene<'_>, run: f32) {
     let heat = s.route.pose(s.ms).heat;
+    let stuck = s.run.stuck(s.ms) > 0.0;
     let place = |row: f32| {
         let back = 2.0 + (ROWS as f32 - 1.0 - row) * ROW;
         frame(&s.route.pose(s.route.when(run - back)))
     };
-    for row in 0..ROWS {
+    // En « Esquive », rien ne se prend : pas de grille.
+    let rows = if s.run.rules == Rules::Avoid { 0 } else { ROWS };
+    for row in 0..rows {
         let base = place(row as f32);
         for lane in 0..LANES {
             let x = side(lane as f32);
@@ -317,7 +369,7 @@ fn grid(kit: &mut Kit, s: &Scene<'_>, run: f32) {
                 None => {
                     // Une colonne presque pleine prévient par son cadre.
                     let full = s.run.grid[lane].len() + 2 >= ROWS;
-                    let color = if full { times(warm(1.0), 0.5) } else { times(warm(heat), 0.10) };
+                    let color = if full || stuck { times(warm(1.0), 0.5) } else { times(warm(heat), 0.10) };
                     kit.set(Form::Block, &base, [x, 0.02, 0.0], [0.98, 0.012, 0.27], block(color, 0.0));
                 }
                 Some(c) => {

@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "m36-analyse"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "bytemuck",
  "loom",
@@ -2293,7 +2293,7 @@ dependencies = [
 
 [[package]]
 name = "m36-core"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "ape-decoder",
  "cpal",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "m36-ia"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "cpal",
  "crossbeam-channel",
@@ -2346,15 +2346,16 @@ dependencies = [
 
 [[package]]
 name = "m36-jeux"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "m36-analyse",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "m36-ui"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "bytemuck",
  "crossbeam-channel",
@@ -2384,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "m36-visuals"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2542,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "musicpc36"
-version = "1.4.1"
+version = "1.7.0"
 dependencies = [
  "criterion",
  "m36-analyse",
@@ -5931,9 +5932,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "2da099b19fd41254aef284ef9072100ec53f8f456bad64bd819155c333253b0b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -5990,9 +5991,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "6dc816465340e04d4ee24d162b2884cc783a034fa2ab235a7542a6cc6250abdb"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",

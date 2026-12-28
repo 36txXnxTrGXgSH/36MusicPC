@@ -2,15 +2,18 @@
 //! tout se calcule à partir de la carte du morceau et des temps donnés, donc tout se vérifie.
 
 pub mod aim;
+pub mod catch;
 pub mod delay;
+pub mod drum;
 pub mod glide;
 pub mod lanes;
 pub mod pick;
 pub mod score;
+pub mod tune;
 
 use serde::{Deserialize, Serialize};
 
-pub use score::{Best, Grade, Sheet};
+pub use score::{Best, Grade, Life, Sheet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,11 +30,6 @@ impl Level {
 
     pub fn name(self) -> &'static str {
         ["Facile", "Normal", "Difficile", "Expert"][self as usize]
-    }
-
-    /// Écart toléré, en millisecondes, pour « parfait » et « bien ».
-    pub fn windows(self) -> [f64; 2] {
-        [[65.0, 130.0], [55.0, 110.0], [45.0, 95.0], [38.0, 80.0]][self as usize]
     }
 }
 
@@ -105,7 +103,10 @@ pub(crate) mod fake {
             beats_ms: (0..122).map(|i| i * 500).collect(),
             downbeat: 2,
             onsets,
-            sections: vec![Section { start_ms: 0, mood: Mood::Full, group: 0, level: 200 }],
+            sections: vec![
+                Section { start_ms: 0, mood: Mood::Rise, group: 0, level: 150 },
+                Section { start_ms: 40_000, mood: Mood::Full, group: 1, level: 220 },
+            ],
             wave: vec![[120; 3]; (62.0 * WAVE_RATE) as usize],
             seed: 42,
             ..Default::default()

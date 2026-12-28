@@ -4,7 +4,10 @@ use crate::audio::output::OutputConfig;
 use crate::audio::stream::Tempo;
 use crate::playback::queue::Repeat;
 use crate::{CoreError, Result};
+use m36_analyse::Pulse;
+use m36_jeux::aim::Style;
 use m36_jeux::glide::{Craft, Place, Rules};
+use m36_jeux::tune::Mods;
 use m36_jeux::{Game, Level};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -34,6 +37,16 @@ pub struct GamesConfig {
     pub speed: f32,
     /// Retards du son et de l'image en millisecondes, par sortie audio.
     pub delays: BTreeMap<String, [f64; 2]>,
+    /// « Cibles » : façon de jouer, modificateurs, et tête des glissés jugée comme un cercle.
+    pub style: Style,
+    pub mods: Mods,
+    pub strict: bool,
+    /// « Pistes » : une touche par piste, sans gratter ; et partie qui continue jauge vide.
+    pub direct: bool,
+    pub safe: bool,
+    /// « Glisse » : le premier débordement termine la partie ; route toujours rapide.
+    pub iron: bool,
+    pub steep: bool,
     /// « Glisse » : règle, décor, véhicule et sa couleur ; sans couleur, celle du thème.
     pub rules: Rules,
     pub place: Place,
@@ -60,6 +73,13 @@ impl Default for GamesConfig {
             effects: true,
             speed: 1.0,
             delays: BTreeMap::new(),
+            style: Style::Circles,
+            mods: Mods::default(),
+            strict: false,
+            direct: false,
+            safe: false,
+            iron: false,
+            steep: false,
             rules: Rules::Match,
             place: Place::Auto,
             craft: Craft::Arrow,
@@ -201,6 +221,8 @@ pub struct UiConfig {
     pub quality: Quality,
     /// Part de la carte graphique accordée aux animations en qualité automatique, en pour cent.
     pub gpu_limit: f32,
+    /// Ce que suivent les animations.
+    pub pulse: Pulse,
     /// Les animations s'arrêtent avec la musique.
     pub rest: bool,
     pub fps: Fps,
@@ -238,6 +260,7 @@ impl Default for UiConfig {
             looks: BTreeMap::new(),
             quality: Quality::Auto,
             gpu_limit: 5.0,
+            pulse: Pulse::Auto,
             rest: true,
             fps: Fps::Sixty,
             scene: None,

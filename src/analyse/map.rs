@@ -4,13 +4,14 @@
 //! animation prépare le refrain avant qu'il n'arrive.
 
 use crate::bands;
+use crate::hits::{self, KINDS, Pulse, Struck};
 use crate::rhythm;
 use crate::spectrum::Spectrum;
 use crate::tonal::{self, ChromaMap};
 use serde::{Deserialize, Serialize};
 
 /// À augmenter dès que le calcul change : les cartes enregistrées sont alors refaites.
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 /// Cadence de travail conseillée ; `Builder` accepte toute valeur proche.
 pub const RATE: f32 = 22_050.0;
 /// Au-delà, l'analyse en direct suffit : un mix de deux heures prendrait trop de mémoire.
@@ -87,6 +88,23 @@ pub struct TrackMap {
     pub wave: Vec<[u8; 3]>,
     /// Tirage au sort propre au son : même morceau, même graine, quel que soit le nom du fichier.
     pub seed: u64,
+    /// Instants des frappes de chaque sorte (`hits`).
+    pub hits: [Vec<u32>; KINDS],
+    /// Grosse caisse et caisse claire réunies.
+    pub drums: Vec<u32>,
+    /// Frappes suivies quand le choix est automatique.
+    pub auto: Vec<Struck>,
+}
+
+/// La dernière frappe suivie, à un instant donné.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Strike {
+    pub count: u32,
+    /// Secondes depuis elle ; très grand s'il n'y en a pas encore eu.
+    pub since: f32,
+    /// Avancement vers la suivante, de 0 à 1.
+    pub phase: f32,
+    pub from: Pulse,
 }
 
 /// Où en est le morceau à un instant donné.
@@ -141,6 +159,66 @@ impl TrackMap {
             m.next = next.map(|n| n.mood);
         }
         m
+    }
+
+    /// Dernière frappe suivie à cet instant.
+    pub fn strike(&self, pulse: Pulse, secs: f64) -> Strike {
+        let ms = (secs.max(0.0) * 1000.0) as u32;
+        let read = |n: usize, at: &dyn Fn(usize) -> u32, from: Pulse| {
+            let k = search(n, |i| at(i) <= ms);
+            let last = k.checked_sub(1).map(at);
+            let next = (k < n).then(|| at(k));
+            let since = last.map_or(1e3, |l| (ms - l) as f32 / 1000.0);
+            let phase = match (last, next) {
+                (Some(a), Some(b)) => (ms - a) as f32 / (b - a).max(1) as f32,
+                _ => 0.0,
+            };
+            Strike { count: k as u32, since, phase, from }
+        };
+        match pulse {
+            Pulse::Auto => {
+                let k = self.auto.partition_point(|h| h.0 <= ms);
+                let tag = self.auto.get(k.saturating_sub(1)).map_or(0, |h| h.1);
+                read(self.auto.len(), &|i| self.auto[i].0, Pulse::from_index(u32::from(tag)))
+            }
+            Pulse::Beat => read(self.beats_ms.len(), &|i| self.beats_ms[i], pulse),
+            Pulse::Drums => read(self.drums.len(), &|i| self.drums[i], pulse),
+            _ => {
+                let list = &self.hits[pulse.kinds()[0]];
+                read(list.len(), &|i| list[i], pulse)
+            }
+        }
+    }
+
+    /// Frappe marquante entre deux instants, en secondes : le premier drop, sinon la première frappe
+    /// de cette source. Un choix sans graves n'est pas doublé par les drops.
+    pub fn accent(&self, pulse: Pulse, from: f64, to: f64) -> Option<f64> {
+        let ms = |s: f64| (s.max(0.0) * 1000.0) as u32;
+        let first = |list: &[u32]| {
+            let next = list.get(list.partition_point(|h| *h < ms(from)))?;
+            (*next <= ms(to)).then(|| f64::from(*next) / 1000.0)
+        };
+        let deep = !matches!(pulse, Pulse::Snare | Pulse::Hat | Pulse::Voice);
+        deep.then(|| first(&self.hits[crate::hits::DROP])).flatten().or_else(|| match pulse {
+            Pulse::Auto => {
+                let k = self.auto.partition_point(|h| h.0 < ms(from));
+                self.auto.get(k).filter(|h| h.0 <= ms(to)).map(|h| f64::from(h.0) / 1000.0)
+            }
+            Pulse::Beat => first(&self.beats_ms),
+            Pulse::Drums => first(&self.drums),
+            _ => first(&self.hits[pulse.kinds()[0]]),
+        })
+    }
+
+    /// Frappes par minute d'une source.
+    pub fn rate(&self, pulse: Pulse) -> f32 {
+        let n = match pulse {
+            Pulse::Auto => self.auto.len(),
+            Pulse::Beat => self.beats_ms.len(),
+            Pulse::Drums => self.drums.len(),
+            _ => self.hits[pulse.kinds()[0]].len(),
+        };
+        n as f32 * 60_000.0 / self.duration_ms.max(1) as f32
     }
 
     /// Temps le plus proche, pour l'accroche des repères.
@@ -238,7 +316,14 @@ impl Builder {
         let groups = self.flux();
         let total: Vec<f32> = groups.iter().map(|g| g[0] * 1.5 + g[1] + g[2] * 0.7).collect();
         let (guess, steady) = rhythm::tempo(&total, fps, &mut vec![0.0; total.len()]);
-        let beats = if guess > 0.0 { rhythm::track(&total, fps * 60.0 / guess) } else { Vec::new() };
+        let hits = hits::find(&self.frames, fps).map(|l| {
+            let mut l: Vec<u32> = l.into_iter().map(|t| self.instant(t)).collect();
+            l.sort_unstable();
+            l.dedup();
+            l
+        });
+        let drums = hits::merged(&hits, Pulse::Drums, 0, u32::MAX);
+        let beats = self.beats(&total, guess, &drums);
         let bpm = match beats[..] {
             [first, .., last] => 60.0 * fps * (beats.len() - 1) as f32 / (last - first) as f32,
             _ => guess,
@@ -251,9 +336,14 @@ impl Builder {
         let downbeat = self.downbeat(&beats, &groups);
         let beats_ms: Vec<u32> = beats.iter().map(|b| self.ms(*b)).collect();
         let sections = self.sections(&beats_ms, downbeat);
+        let duration_ms = (self.samples as f64 / f64::from(self.rate) * 1000.0) as u32;
+        let sure = steady > 0.12 && beats_ms.len() > 8;
         let map = TrackMap {
             version: VERSION,
-            duration_ms: (self.samples as f64 / f64::from(self.rate) * 1000.0) as u32,
+            duration_ms,
+            auto: hits::choose(&hits, &beats_ms, sure, &sections, duration_ms),
+            drums,
+            hits,
             bpm,
             steady,
             beats_ms,
@@ -266,6 +356,39 @@ impl Builder {
             wave: self.wave(loud),
         };
         Some(map)
+    }
+
+    /// Place les temps. L'autocorrélation confond volontiers un tempo avec ses deux tiers ou ses trois
+    /// quarts, la drum and bass surtout : la batterie tranche entre ces lectures.
+    fn beats(&self, total: &[f32], guess: f32, drums: &[u32]) -> Vec<usize> {
+        let fps = self.rate / HOP as f32;
+        if guess <= 0.0 {
+            return Vec::new();
+        }
+        let mut best = (f32::MIN, Vec::new());
+        for k in [1.0, 2.0 / 3.0, 0.75, 4.0 / 3.0, 1.5, 0.5, 2.0] {
+            let bpm = guess * k;
+            if !(60.0..=200.0).contains(&bpm) {
+                continue;
+            }
+            let beats = rhythm::track(total, fps * 60.0 / bpm);
+            let ms: Vec<u32> = beats.iter().map(|b| self.ms(*b)).collect();
+            // À accord égal : la première lecture, sans la doubler, et une grille qui tient son tempo.
+            let odd = match k {
+                1.0 => 0.0,
+                2.0 => 0.28,
+                _ => 0.05,
+            };
+            let real = match beats[..] {
+                [first, .., last] => 60.0 * fps * (beats.len() - 1) as f32 / (last - first) as f32,
+                _ => continue,
+            };
+            let score = fit(&ms, drums) - odd - (real / bpm - 1.0).abs() * 3.0;
+            if score > best.0 {
+                best = (score, beats);
+            }
+        }
+        best.1
     }
 
     /// Instant d'une montée vue à la trame `i` : le son entre dans la fenêtre avant son milieu.
@@ -331,7 +454,17 @@ impl Builder {
             at += rise * i as f32;
             fall += (now[i] - later[i]).clamp(0.0, rise);
         }
-        // Affine l'instant : plus forte hausse de l'énergie fine autour de la trame.
+        Onset {
+            ms: self.instant(t),
+            band: band as u8,
+            force: (force * 700.0).min(255.0) as u8,
+            height: (at / sum.max(1e-6) / (BINS - 1) as f32 * 255.0) as u8,
+            dry: fall > sum * 0.55,
+        }
+    }
+
+    /// Instant exact d'une attaque : la plus forte hausse de l'énergie fine autour de la trame.
+    fn instant(&self, t: usize) -> u32 {
         let k = HOP / FINE;
         let (a, b) = (t * k, ((t + WIN / HOP) * k).min(self.fine.len()));
         let rise = |i: usize| {
@@ -341,16 +474,8 @@ impl Builder {
         };
         let best = (a..b).max_by(|&x, &y| rise(x).total_cmp(&rise(y)));
         // Sans hausse nette, la trame reste la meilleure estimation.
-        let ms = best
-            .filter(|i| rise(*i) > 2.0)
-            .map_or_else(|| self.ms(t), |i| ((i * FINE) as f32 / self.rate * 1000.0).round() as u32);
-        Onset {
-            ms,
-            band: band as u8,
-            force: (force * 700.0).min(255.0) as u8,
-            height: (at / sum.max(1e-6) / (BINS - 1) as f32 * 255.0) as u8,
-            dry: fall > sum * 0.55,
-        }
+        best.filter(|i| rise(*i) > 2.0)
+            .map_or_else(|| self.ms(t), |i| ((i * FINE) as f32 / self.rate * 1000.0).round() as u32)
     }
 
     /// Premier temps de mesure : celui où les graves frappent et où l'accord change.
@@ -507,6 +632,42 @@ impl Builder {
     }
 }
 
+/// Accord entre une grille et la batterie, au-delà du hasard : 0 pour une grille quelconque, 1 si tout
+/// tombe sur un temps ou un demi-temps.
+fn fit(beats: &[u32], drums: &[u32]) -> f32 {
+    const NEAR: f32 = 24.0;
+    let [first, .., last] = beats else { return 0.0 };
+    if drums.len() < 8 {
+        return 0.0;
+    }
+    let period = (last - first) as f32 / (beats.len() - 1) as f32;
+    let (mut whole, mut half, mut seen) = (0f32, 0f32, 0f32);
+    for d in drums {
+        let i = beats.partition_point(|b| b <= d);
+        let (Some(a), Some(b)) = (i.checked_sub(1).map(|i| beats[i]), beats.get(i)) else { continue };
+        seen += 1.0;
+        let (after, before) = ((d - a) as f32, (b - d) as f32);
+        let to_beat = after.min(before);
+        whole += f32::from(to_beat < NEAR);
+        half += f32::from(to_beat < NEAR || (after - before).abs() * 0.5 < NEAR);
+    }
+    let above = |n: f32, step: f32| {
+        let chance = (2.0 * NEAR / step).min(0.95);
+        (n / seen.max(1.0) - chance) / (1.0 - chance)
+    };
+    above(half, period * 0.5) * 0.6 + above(whole, period) * 0.4
+}
+
+/// Rang du premier élément qui ne vérifie plus `ok`, dans une suite triée.
+fn search(n: usize, ok: impl Fn(usize) -> bool) -> usize {
+    let (mut a, mut b) = (0, n);
+    while a < b {
+        let m = (a + b) / 2;
+        if ok(m) { a = m + 1 } else { b = m }
+    }
+    a
+}
+
 /// Début de mesure le plus proche, s'il est à moins de deux secondes.
 fn snap(ms: u32, beats: &[u32], downbeat: u8) -> u32 {
     let bars = beats.iter().skip(usize::from(downbeat)).step_by(4);
@@ -572,6 +733,112 @@ mod tests {
             let first = m.beats_ms[usize::from(m.downbeat)] as f32 / beat;
             assert_eq!(first.round() as usize % 4, 0, "{bpm} : {first}");
         }
+    }
+
+    /// Une batterie complète : grosse caisse, caisse claire et charleston aux instants donnés.
+    fn kit(secs: f32, kicks: &[f32], snares: &[f32], hats: &[f32]) -> Vec<f32> {
+        let mut seed = 7u32;
+        let mut out: Vec<f32> =
+            (0..(secs * RATE) as usize).map(|i| (i as f32 / RATE * 220.0 * TAU).sin() * 0.03).collect();
+        let mut noise = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed as f32 / u32::MAX as f32 * 2.0 - 1.0
+        };
+        // Un vrai enregistrement n'est jamais tout à fait muet.
+        out.iter_mut().for_each(|x| *x += noise() * 0.006);
+        let mut add = |at: &[f32], sound: &mut dyn FnMut(f32) -> f32| {
+            for s in at {
+                let from = (s * RATE) as usize;
+                for i in 0..(0.3 * RATE) as usize {
+                    if let Some(x) = out.get_mut(from + i) {
+                        *x += sound(i as f32 / RATE);
+                    }
+                }
+            }
+        };
+        add(kicks, &mut |t| {
+            let click = (t * 2600.0 * TAU).sin() * (-t * 400.0).exp() * 0.25;
+            (t * 55.0 * TAU).sin() * (-t * 18.0).exp() * 0.75 + click
+        });
+        add(snares, &mut |t| {
+            (t * 210.0 * TAU).sin() * (-t * 22.0).exp() * 0.35 + noise() * (-t * 16.0).exp() * 0.35
+        });
+        let (mut a, mut b) = (0.0, 0.0);
+        add(hats, &mut |t| {
+            // Un bruit privé de ses graves.
+            let n = noise();
+            let high = n - 2.0 * a + b;
+            (b, a) = (a, n);
+            high * (-t * 70.0).exp() * 0.07
+        });
+        out
+    }
+
+    #[test]
+    fn each_drum_is_told_apart() {
+        let every = |from: f32, step: f32| {
+            (0..).map(move |i| from + i as f32 * step).take_while(|t| *t < 29.0).collect::<Vec<_>>()
+        };
+        let (kicks, snares, hats) = (every(1.0, 1.0), every(1.5, 1.0), every(1.25, 0.5));
+        let m = map(&kit(30.0, &kicks, &snares, &hats));
+        for (pulse, played) in [(Pulse::Kick, &kicks), (Pulse::Snare, &snares), (Pulse::Hat, &hats)] {
+            let found = &m.hits[pulse.kinds()[0]];
+            let near = |t: f32, list: &[u32]| list.iter().any(|h| (*h as f32 - t * 1000.0).abs() < 35.0);
+            let seen = played.iter().filter(|t| near(**t, found)).count();
+            let true_ =
+                found.iter().filter(|h| played.iter().any(|t| (**h as f32 - t * 1000.0).abs() < 35.0));
+            let (true_, all) = (true_.count(), found.len());
+            assert!(seen * 10 >= played.len() * 9, "{pulse:?} : {seen} entendues sur {}", played.len());
+            assert!(true_ * 10 >= all * 8, "{pulse:?} : {true_} justes sur {all}");
+        }
+        // La batterie réunit les deux, et le choix automatique suit la musique.
+        assert!((m.rate(Pulse::Drums) - 115.0).abs() < 12.0, "{}", m.rate(Pulse::Drums));
+        let on = m
+            .auto
+            .iter()
+            .filter(|h| kicks.iter().chain(&snares).any(|t| (h.0 as f32 - t * 1000.0).abs() < 35.0));
+        assert!(on.count() * 10 >= m.auto.len() * 9 && m.auto.len() > 25, "{}", m.auto.len());
+    }
+
+    #[test]
+    fn strikes_and_accents_are_read_from_the_lists() {
+        let mut m = TrackMap { duration_ms: 60_000, ..Default::default() };
+        m.beats_ms = (0..120).map(|i| i * 500).collect();
+        m.hits[crate::hits::SNARE] = vec![2000, 4000, 9000];
+        m.hits[crate::hits::DROP] = vec![5000];
+        m.auto = vec![(1000, Pulse::Kick.index() as u8), (3000, Pulse::Drop.index() as u8)];
+        let s = m.strike(Pulse::Snare, 4.5);
+        assert_eq!((s.count, s.from), (2, Pulse::Snare));
+        assert!((s.since - 0.5).abs() < 1e-3 && (s.phase - 0.1).abs() < 1e-3);
+        assert!(m.strike(Pulse::Snare, 1.0).since > 100.0, "rien n'a encore frappé");
+        assert_eq!(
+            (m.strike(Pulse::Auto, 1.2).from, m.strike(Pulse::Auto, 3.5).from),
+            (Pulse::Kick, Pulse::Drop)
+        );
+        // Un drop passe avant le reste, sauf si l'on suit un instrument sans graves.
+        assert_eq!(m.accent(Pulse::Beat, 3.2, 8.0), Some(5.0));
+        assert_eq!(m.accent(Pulse::Snare, 3.2, 8.0), Some(4.0));
+        assert_eq!(m.accent(Pulse::Beat, 5.2, 8.0), Some(5.5));
+        assert_eq!(m.accent(Pulse::Snare, 5.2, 8.0), None);
+        assert_eq!(m.rate(Pulse::Snare), 3.0);
+    }
+
+    #[test]
+    fn a_track_built_on_drops_is_followed_by_its_drops() {
+        // Graves coupés puis lâchés toutes les deux secondes, sur un fond aigu continu.
+        let x: Vec<f32> = (0..(40.0 * RATE) as usize)
+            .map(|i| {
+                let t = i as f32 / RATE;
+                let deep = if t % 2.0 < 1.2 { (t * 58.0 * TAU).sin() * 0.7 } else { 0.0 };
+                deep + (t * 880.0 * TAU).sin() * 0.12
+            })
+            .collect();
+        let m = map(&x);
+        let drops = &m.hits[crate::hits::DROP];
+        let near = drops.iter().filter(|d| (**d + 100) % 2000 < 200).count();
+        assert!(drops.len() >= 15 && near * 10 >= drops.len() * 9, "{drops:?}");
+        let tag = Pulse::Drop.index() as u8;
+        assert!(m.auto.iter().filter(|h| h.1 == tag).count() * 2 > m.auto.len(), "{:?}", m.auto);
     }
 
     #[test]

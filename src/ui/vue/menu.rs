@@ -5,6 +5,7 @@ use crate::app::App;
 use crate::looks::PRESETS;
 use crate::vue::shelves::Shown;
 use egui::{Response, Ui, vec2};
+use m36_analyse::Pulse;
 use m36_core::config::{Fps, Quality, VisualColors, VisualLook};
 use m36_visuals::engine::scene::{Blend, Layer, MOST, Mirror};
 
@@ -68,10 +69,19 @@ impl App {
         ui.menu_button("Variante", |ui| {
             let stage = self.staged(None);
             let first = stage.layers.first().cloned().unwrap_or_default();
-            for (i, name) in self.variants_of(&first.animation).iter().enumerate() {
-                if choice(ui, first.variant == i, name, "") {
+            let names = self.variants_of(&first.animation);
+            let mut each = |ui: &mut Ui, i: usize| {
+                if names.get(i).is_some_and(|n| choice(ui, first.variant == i, n, "")) {
                     self.set_variant(i);
                 }
+            };
+            if first.animation == "diaporama" {
+                each(ui, 0);
+                for (shelf, list) in m36_visuals::slideshow::SHELVES {
+                    ui.menu_button(shelf, |ui| list.iter().for_each(|i| each(ui, *i)));
+                }
+            } else {
+                (0..names.len()).for_each(|i| each(ui, i));
             }
             act(self, ui, "Variante suivante", "V", Action::StepVariant(1));
             ui.separator();
@@ -102,6 +112,13 @@ impl App {
             }
             if look != before {
                 self.change_look(|x| *x = look);
+            }
+        });
+        ui.menu_button("Rythme suivi", |ui| {
+            for p in Pulse::ALL {
+                if choice(ui, self.config.ui.pulse == p, p.name(), crate::pulse::text(p)) {
+                    self.config.ui.pulse = p;
+                }
             }
         });
         ui.menu_button("Couleurs", |ui| self.colors_menu(ui));

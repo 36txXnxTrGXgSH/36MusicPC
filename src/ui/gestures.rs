@@ -262,11 +262,11 @@ impl Gestures {
         });
         add("F3 : fin du contrôle", key(Key::F3, none), |a| !a.vue.control);
         add("bouton Variantes et couleurs", click(359.0, 711.0), |a| a.looks_open);
-        add("choisir un effet", click(975.0, 219.0), |a| a.look("diaporama").variant == 5);
-        add("choisir des couleurs", click(1051.0, 434.0), |a| {
-            a.look("diaporama").custom[0] == [255, 190, 40]
+        add("choisir un effet dans un rayon", [click(1148.0, 187.0), click(823.0, 217.0)].concat(), |a| {
+            a.look("diaporama").variant == 13
         });
-        add("fermer l'apparence", click(1311.0, 48.0), |a| !a.looks_open);
+        add("choisir des couleurs", click(889.0, 394.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
+        add("fermer l'apparence", click(1328.0, 45.0), |a| !a.looks_open);
         add("clic droit sur l'image", right_click(560.0, 200.0), |a| a.ctx.any_popup_open());
         add("menu : Scène", hover(620.0, 243.0), |a| a.ctx.any_popup_open());
         add("menu : fermer", key(Key::Escape, none), |a| !a.ctx.any_popup_open());
@@ -294,7 +294,7 @@ impl Gestures {
         add("Ctrl+Maj+S : capture", key(Key::S, ctrl | Modifiers::SHIFT), |a| {
             std::fs::read_dir(a.library.paths.captures()).is_ok_and(|d| d.count() > 0)
         });
-        add("Ctrl+Maj+R : filmer", [key(Key::R, ctrl | Modifiers::SHIFT), rest(330)].concat(), |a| {
+        add("Ctrl+Maj+R : filmer", [key(Key::R, ctrl | Modifiers::SHIFT), rest(900)].concat(), |a| {
             a.vue.film.as_ref().is_some_and(|f| f.rolling())
         });
         add(
@@ -349,30 +349,95 @@ impl Gestures {
         // Le décompte passe, puis les touches frappent au hasard pendant quelques secondes.
         let keys = [Key::D, Key::F, Key::Space, Key::J, Key::K];
         let play = (0..240).flat_map(|i| key(keys[i % 5], Modifiers::NONE)).collect();
-        add("jeu : partie au clavier", [key(Key::Enter, none), rest(400), play].concat(), |a| {
+        let direct: fn(&mut App) -> Vec<PathBuf> = |a| {
+            (a.config.games.direct, a.config.games.safe) = (true, true);
+            Vec::new()
+        };
+        let frames = [key(Key::Enter, none), rest(400), play].concat();
+        push("jeu : partie au clavier", direct, frames, |a| {
             a.arcade.score().is_some_and(|s| s.total() > 4 && s.score > 0) && a.state.playing
         });
+        let mut add = |name, frames, check: Check| push(name, nothing, frames, check);
         add("jeu : Échap, pause", key(Key::Escape, none), |a| a.arcade.paused() && !a.state.playing);
-        add("jeu : Espace, reprise", [key(Key::Space, none), rest(260)].concat(), |a| {
+        // Assez d'images pour couvrir le décompte, même sur un écran rapide.
+        add("jeu : Espace, reprise", [key(Key::Space, none), rest(400)].concat(), |a| {
             !a.arcade.paused() && a.state.playing
         });
         add("jeu : abandon", [key(Key::Escape, none), rest(4), click(680.0, 455.0)].concat(), |a| {
             !a.arcade.busy() && a.view == View::Game
         });
+        // À la guitare : une frette tenue, puis un coup de médiator, au hasard.
+        let guitar: fn(&mut App) -> Vec<PathBuf> = |a| {
+            a.config.games.direct = false;
+            Vec::new()
+        };
+        let frets = [Key::S, Key::D, Key::F, Key::G, Key::H];
+        let play = (0..200).flat_map(|i| {
+            let hold = |down| {
+                let key = frets[i % 5];
+                let modifiers = Modifiers::NONE;
+                vec![Event::Key { key, physical_key: Some(key), pressed: down, repeat: false, modifiers }]
+            };
+            [vec![hold(true)], key(Key::ArrowDown, Modifiers::NONE), vec![hold(false)]].concat()
+        });
+        let frames = [key(Key::Enter, none), rest(400), play.collect()].concat();
+        push("jeu : partie à la guitare", guitar, frames, |a| {
+            a.arcade.score().is_some_and(|s| s.total() > 4 && s.score > 0) && a.state.playing
+        });
+        let mut add = |name, frames, check: Check| push(name, nothing, frames, check);
+        add("jeu : retour au menu", [key(Key::Escape, none), rest(4), click(680.0, 455.0)].concat(), |a| {
+            !a.arcade.busy() && a.view == View::Game
+        });
+        // Sans jouer, la barre de santé se vide : la partie s'arrête et la musique aussi.
+        let idle: fn(&mut App) -> Vec<PathBuf> = |a| {
+            use m36_jeux::tune::{Mod, Mods};
+            let g = &mut a.config.games;
+            (g.game, g.level, g.mods) = (m36_jeux::Game::Aim, m36_jeux::Level::Expert, Mods::default());
+            g.mods.toggle(Mod::Double);
+            Vec::new()
+        };
+        push("jeu : double vitesse", idle, [key(Key::Enter, none), rest(60)].concat(), |a| {
+            a.arcade.playing() && (a.state.tempo.speed - 1.5).abs() < 1e-6
+        });
+        push("jeu : santé vide, partie perdue", nothing, rest(60), |a| {
+            a.arcade.score().is_some_and(|s| s.lost) && !a.arcade.playing() && !a.state.playing
+        });
+        push("jeu : la vitesse d'avant revient", nothing, key(Key::Escape, none), |a| {
+            a.view != View::Game && a.state.tempo.speed == 1.0
+        });
+        push("jeu : retour aux jeux", nothing, key(Key::J, none), |a| a.view == View::Game);
         let demo: fn(&mut App) -> Vec<PathBuf> = |a| {
+            let g = &mut a.config.games;
+            (g.game, g.safe, g.mods) = (m36_jeux::Game::Lanes, false, Default::default());
             a.demo_game();
             Vec::new()
         };
-        push("jeu : démonstration parfaite", demo, rest(900), |a| {
-            a.arcade.score().is_some_and(|s| s.total() > 4 && s.counts[2] == 0 && s.accuracy() == 1.0)
+        push("jeu : démonstration parfaite", demo, rest(60), |a| {
+            a.arcade.score().is_some_and(|s| s.total() > 4 && s.counts[3] == 0 && s.accuracy() == 1.0)
         });
         let aim: fn(&mut App) -> Vec<PathBuf> = |a| {
             a.config.games.game = m36_jeux::Game::Aim;
             a.demo_game();
             Vec::new()
         };
-        push("jeu : démonstration des cibles", aim, rest(900), |a| {
-            a.arcade.score().is_some_and(|s| s.total() > 2 && s.counts[2] == 0 && s.accuracy() == 1.0)
+        push("jeu : démonstration des cibles", aim, rest(60), |a| {
+            a.arcade.score().is_some_and(|s| s.total() > 2 && s.counts[3] == 0 && s.accuracy() == 1.0)
+        });
+        let drum: fn(&mut App) -> Vec<PathBuf> = |a| {
+            a.config.games.style = m36_jeux::aim::Style::Drum;
+            a.demo_game();
+            Vec::new()
+        };
+        push("jeu : démonstration du tambour", drum, rest(60), |a| {
+            a.arcade.score().is_some_and(|s| s.total() > 2 && s.counts[3] == 0 && s.accuracy() == 1.0)
+        });
+        let catch: fn(&mut App) -> Vec<PathBuf> = |a| {
+            a.config.games.style = m36_jeux::aim::Style::Catch;
+            a.demo_game();
+            Vec::new()
+        };
+        push("jeu : démonstration de la récolte", catch, rest(60), |a| {
+            a.arcade.score().is_some_and(|s| s.total() > 2 && s.counts[3] == 0)
         });
         let glide: fn(&mut App) -> Vec<PathBuf> = |a| {
             a.config.games.game = m36_jeux::Game::Glide;
@@ -481,8 +546,12 @@ impl Gestures {
         }
         if let Some((name, check, since)) = self.current {
             let ok = check(app);
-            // Le chargement des dossiers est plus long que les gestes.
-            let patience = if self.passed + self.failed == 0 { 20_000 } else { 1500 };
+            // Le chargement des dossiers est plus long que les gestes, et une partie suit le morceau.
+            let patience = match name {
+                _ if self.passed + self.failed == 0 => 20_000,
+                n if n.starts_with("jeu :") => 12_000,
+                _ => 1500,
+            };
             if !ok && since.elapsed().as_millis() < patience {
                 return;
             }

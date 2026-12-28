@@ -96,7 +96,7 @@ pub fn catalog() -> Vec<(Action, &'static str, &'static str)> {
         (LayerTable, "Table visuelle : régler les couches de l'image", "L"),
         (ToggleLayer(0), "Cacher ou montrer une couche", "1 à 8"),
         (ViewInfo, "Titre et temps sur l'image", "I"),
-        (Game, "Jeux de rythme : Pistes et Cibles", "J"),
+        (Game, "Jeux de rythme : Pistes, Cibles et Glisse", "J"),
         (Snapshot, "Enregistrer l'image affichée", "Ctrl+Maj+S"),
         (Film, "Filmer l'animation, ou arrêter la vidéo", "Ctrl+Maj+R"),
         (Lock, "Verrouiller les commandes en plein écran", "Ctrl+L"),

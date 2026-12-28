@@ -13,12 +13,12 @@ Lecteur et gestionnaire de musique Windows, local, 100 % Rust. À lire une fois 
 | `src/core/playback/` | `m36-core` | File (`queue`), contrat `PlaybackController`, `Player` qui relie file + moteur + bibliothèque |
 | `src/core/library/` | `m36-core` | SQLite (`db`), analyse des dossiers (`scan`), playlists, tags, analyse sonore, paroles, surveillance |
 | `src/core/remote_traits.rs` | `m36-core` | Traits du futur serveur, non implémentés |
-| `src/visuals/` | `m36-visuals` | Trait `Visualizer`, registre, shaders WGSL, images et GIF, silhouette ; couches, règles et qualité (`engine/`), mondes 3D (`world/`), route de Glisse (`glisse/`), petit héros (`platform/`) |
+| `src/visuals/` | `m36-visuals` | Trait `Visualizer`, registre, shaders WGSL, images et GIF, silhouette ; couches, règles et qualité (`engine/`), mondes 3D (`world/`), route de Glisse (`glisse/`), petit héros (`platform/`), heure, météo et lieux (`climate.rs`) |
 | `src/ia/` | `m36-ia` | Micro, transcription, compréhension (règles puis IA locale), voix, avatar |
 | `src/ui/` | `m36-ui` | Fenêtre egui, thèmes, modes classique et tactile, réglages ; vue de lecture (`vue/`), jeux (`jeu/`) |
 | `src/main.rs` | `musicpc36` | Journal, dossiers de données, lancement (`36musicpc.exe`) |
 
-Dépendances à sens unique : `ui → visuals, ia → core → jeux → analyse` ; `visuals` lit aussi `jeux`, pour dessiner Glisse. Le cœur ne connaît ni egui ni la fenêtre.
+Dépendances à sens unique : `ui → visuals, ia → core → jeux → analyse` ; `visuals` lit aussi `jeux`, pour dessiner Glisse et les effets tirés des jeux. Le cœur ne connaît ni egui ni la fenêtre.
 
 ## Contrats publics
 
@@ -62,13 +62,20 @@ La position affichée vient du nombre d'échantillons **réellement joués**, co
 - **Silhouette sans modèle.** Couleur, contraste et netteté désignent le sujet ; un score trop faible l'écarte plutôt que d'afficher un mauvais contour.
 - **Couches composées par nos soins.** Chaque animation dessine dans une image prise dans une réserve, puis un seul shader mélange. Pas d'ECS : huit couches au plus.
 - **Pistes et Cibles dessinés par egui**, au-dessus de l'animation assombrie : quelques centaines de formes par image. **Glisse a son rendu 3D** (`visuals/glisse/`), et egui y pose les textes. Les règles restent sans affichage dans `m36-jeux`.
-- **Plateforme calculée par le processeur** : une image de 216 pixels de haut, agrandie sans lissage. 0,3 ms par image, et de vrais gros pixels.
+- **Plateforme calculée par le processeur** : une image de 216 pixels de haut, agrandie sans lissage. 0,5 ms par image, 0,8 pendant le passage d'un décor à l'autre, et de vrais gros pixels.
+- **Un monde qui ne se recharge pas.** Plateforme pose ses cases à droite de l'écran et ne les refait jamais : autre morceau, avance rapide ou autre tempo se raccordent hors de vue. Glisse fixe son voyage au départ.
+- **Un seul climat** (`climate.rs`) : l'heure, les nuages, la pluie et le lieu avancent par petits pas, d'après les sections et le genre du morceau. La maison, Plateforme et les jeux du diaporama le partagent.
+- **Effets du diaporama : un shader par effet**, tous sur la même base (`shaders/photo/base.wgsl`). Seul l'effet affiché est construit, le suivant l'est d'avance. L'image suivante et les vignettes du dossier ne sont chargées que si l'effet s'en sert.
+- **Les animations suivent les frappes, pas la grille.** Sur de vrais morceaux, une attaque des graves ne tombe qu'une fois sur trois sur un temps. La carte du morceau range donc grosse caisse, caisse claire, charleston, basse, voix et drops, et l'utilisateur choisit.
+- **Événements prévus d'avance.** La carte est connue : une carte posée, un choc ou une case de BD se prépare et tombe pile sur la frappe (`visuals/cue.rs`).
+- **Qualité maximale : seule la cadence baisse.** Une image du diaporama garde tous ses points et tous ses détails (`FULL`, `engine/pace.rs`).
+- **Transition depuis le dernier écran.** Au changement d'image, l'écran affiché est copié une fois : l'ancien effet n'est plus calculé pendant le passage au suivant.
 - **Consommation plafonnée.** L'application lit sa propre part de la carte graphique (compteurs de Windows) et baisse finesse et cadence pour tenir la limite choisie. Le moteur graphique des animations n'est créé qu'à la première image animée, puis rendu 8 s après la dernière.
 - **Vulkan seul.** Ouvrir aussi DirectX 12 coûtait 40 Mo de mémoire.
 - **Encodeur FLAC maison** (`export/flac.rs`). `flacenc` refuse plus de 96 kHz et rend illisibles certains fichiers 24 bits chargés. Chaque écriture est relue dans les essais.
 - **Vidéo par capture de la vue** : ce qui est à l'écran est filmé, titres et paroles compris.
 - **Scores en base, réglages des jeux dans `config.toml`** : les scores suivent la graine du morceau, pas son nom.
-- **`unsafe` limité** aux appels Windows : `pictures.rs`, `wasapi_exclusive.rs`, `mf.rs`, `video.rs`, `vue/control.rs`, `assoc.rs` et la priorité de fil dans `analyzer.rs`.
+- **`unsafe` limité** aux appels Windows : `pictures.rs`, `wasapi_exclusive.rs`, `mf.rs`, `video.rs`, `usage.rs`, `assoc.rs` et la priorité de fil dans `analyzer.rs`.
 
 ## Conventions
 

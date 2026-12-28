@@ -71,6 +71,14 @@ pub fn read(path: &Path) -> Result<FileTags> {
     Ok(out)
 }
 
+/// Vrai si un des textes rangés dans le fichier contient `word`.
+pub fn mentions(path: &Path, word: &str) -> bool {
+    lofty::read_from_path(path).is_ok_and(|f| {
+        let mut texts = f.tags().iter().flat_map(|t| t.items()).filter_map(|i| i.value().text());
+        texts.any(|s| s.to_lowercase().contains(word))
+    })
+}
+
 fn codec_of(ty: FileType, path: &Path, bits: Option<u32>) -> (String, bool) {
     let name = match ty {
         FileType::Flac => ("FLAC", true),
@@ -291,6 +299,7 @@ mod tests {
         write(&p, &edit).unwrap();
         let t = read(&p).unwrap();
         assert_eq!((t.title.as_str(), t.year, t.track_no), ("Été", Some(1984), Some(4)));
+        assert!(mentions(&p, "été") && !mentions(&p, "[as-steep]"));
         assert!(t.cover.is_some());
         assert_eq!(samples(&p), before);
         write(&p, &TagEdit { track_no: Some(None), ..Default::default() }).unwrap();

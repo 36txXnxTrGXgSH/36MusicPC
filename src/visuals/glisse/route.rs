@@ -65,8 +65,11 @@ fn smooth(v: &[f32], reach: usize) -> Vec<f32> {
 }
 
 impl Route {
-    /// `speed` : vitesse choisie par le joueur, autour de 1.
-    pub fn new(map: &TrackMap, speed: f32) -> Self {
+    /// `speed` : vitesse choisie par le joueur, autour de 1. `steep` : même calme, le morceau file.
+    pub fn new(map: &TrackMap, speed: f32, steep: bool) -> Self {
+        // Le tempo donne l'allure de base ; l'intensité accélère ou ralentit ensuite.
+        let drive = if map.on_beat() { (map.bpm / 120.0).powf(0.7).clamp(0.65, 1.45) } else { 1.0 };
+        let drive = if steep { drive.max(1.1) } else { drive };
         let count = ((f64::from(map.duration_ms) + BEFORE + AFTER) / STEP) as usize + 2;
         let ms = |i: usize| i as f64 * STEP - BEFORE;
         let raw: Vec<f32> = (0..count)
@@ -85,8 +88,10 @@ impl Route {
         let rank = |k: f32| sorted[((sorted.len() - 1) as f32 * k) as usize];
         let (low, high) = (rank(0.06), rank(0.96));
         let span = (high - low).max(0.12);
-        let heat: Vec<f32> = slow.iter().map(|v| ((v - low) / span).clamp(0.0, 1.0)).collect();
-        let mean = heat.iter().sum::<f32>() / heat.len() as f32;
+        let least = if steep { 0.6 } else { 0.0 };
+        let heat: Vec<f32> =
+            slow.iter().map(|v| least + ((v - low) / span).clamp(0.0, 1.0) * (1.0 - least)).collect();
+        let mean = if steep { 0.35 } else { heat.iter().sum::<f32>() / heat.len() as f32 };
         let bumps = smooth(&raw, 3);
         let phase = |k: u32| (map.seed.rotate_left(k * 9) % 1000) as f32 / 1000.0 * std::f32::consts::TAU;
 
@@ -95,7 +100,7 @@ impl Route {
         let dt = STEP as f32 / 1000.0;
         for i in 0..count {
             let (t, h) = (ms(i) as f32 / 1000.0, heat[i]);
-            let pace = (22.0 + 42.0 * h.powf(1.2)) * speed.clamp(0.5, 2.0);
+            let pace = (22.0 + 42.0 * h.powf(1.2)) * drive * speed.clamp(0.5, 2.0);
             let turn = (0.13 * (t * 0.57 + phase(0)).sin()
                 + 0.12 * (t * 0.93 + phase(1)).sin()
                 + 0.06 * (t * 1.9 + phase(2)).sin())
@@ -222,12 +227,13 @@ pub mod tests {
             ],
             wave: (0..(120.0 * WAVE_RATE) as usize).map(|i| [loud(i); 3]).collect(),
             seed: 7,
+            ..Default::default()
         }
     }
 
     #[test]
     fn the_road_follows_the_music() {
-        let r = Route::new(&song(), 1.0);
+        let r = Route::new(&song(), 1.0, false);
         let slope = |ms: f64| r.pose(ms).ahead.y;
         assert!(slope(15_000.0) > 0.02, "un passage calme monte : {}", slope(15_000.0));
         assert!(slope(75_000.0) < -0.05, "un refrain plonge : {}", slope(75_000.0));
@@ -236,8 +242,22 @@ pub mod tests {
     }
 
     #[test]
+    fn the_tempo_sets_the_pace_and_a_steep_road_never_rests() {
+        let pace = |bpm: f32, steep| {
+            let mut m = song();
+            m.bpm = bpm;
+            let r = Route::new(&m, 1.0, steep);
+            (r.pose(20_000.0).run - r.pose(10_000.0).run) / 10.0
+        };
+        assert!(pace(160.0, false) > pace(120.0, false) * 1.15);
+        assert!(pace(80.0, false) < pace(120.0, false) * 0.8);
+        assert!(pace(80.0, true) > pace(80.0, false) * 2.0);
+        assert!(Route::new(&song(), 1.0, true).pose(15_000.0).ahead.y < 0.0, "elle descend toujours");
+    }
+
+    #[test]
     fn the_road_is_smooth_and_above_the_ground() {
-        let r = Route::new(&song(), 1.0);
+        let r = Route::new(&song(), 1.0, false);
         let mut last = r.pose(-3000.0);
         for i in 0..12_500 {
             let p = r.pose(-3000.0 + f64::from(i) * 10.0);
@@ -251,7 +271,7 @@ pub mod tests {
 
     #[test]
     fn distance_and_time_agree() {
-        let r = Route::new(&song(), 1.0);
+        let r = Route::new(&song(), 1.0, false);
         for ms in [-2000.0, 0.0, 31_234.0, 88_000.0] {
             assert!((r.when(r.pose(ms).run) - ms).abs() < 2.0);
         }

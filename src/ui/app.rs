@@ -44,6 +44,8 @@ pub struct Options {
     pub capture: Option<PathBuf>,
     /// Joue une suite de clics et de touches simulés, vérifie leur effet, puis ferme.
     pub gestures: bool,
+    /// Dossier où écrire la mesure de consommation, puis fermeture.
+    pub measure: Option<PathBuf>,
     /// Lancement du programme, pour mesurer le temps jusqu'à la première image.
     pub born: Instant,
     /// Nombre de relances après une perte de la carte graphique, et lecture à reprendre.
@@ -118,8 +120,12 @@ pub struct App {
     last_paint: Instant,
     /// Vrai si un visualiseur animé est à l'écran pendant cette image.
     pub animated: bool,
+    moving: bool,
+    /// Le programme se limite à deux cœurs.
+    few_cores: bool,
     capture: Option<crate::capture::Capture>,
     gestures: Option<crate::gestures::Gestures>,
+    measure: Option<crate::measure::Measure>,
     pub loading: crate::loading::Loading,
     pub looks_open: bool,
     /// Temps des visualiseurs, selon la vitesse choisie.
@@ -152,6 +158,9 @@ pub fn run(options: Options) -> Result<()> {
         if let Some((Ok(w), Ok(h))) = size.map(|(w, h)| (w.parse::<f32>(), h.parse::<f32>())) {
             viewport = viewport.with_inner_size([w, h]);
         }
+    }
+    if options.measure.is_some() {
+        viewport = crate::measure::window(viewport);
     }
     if let Ok(icon) = eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icone.png")) {
         viewport = viewport.with_icon(icon);
@@ -248,6 +257,7 @@ impl App {
             .wgpu_render_state
             .as_ref()
             .is_some_and(|s| s.adapter.get_info().device_type == egui_wgpu::wgpu::DeviceType::Cpu);
+        let card = cc.wgpu_render_state.as_ref().map(|s| s.adapter.get_info());
         tracing::debug!("lecteur prêt : {:.0} Mo", crate::usage::memory());
         let screen = Screen {
             visuals: engine
@@ -259,7 +269,9 @@ impl App {
             themes: themes.all.iter().map(|t| t.name.clone()).collect(),
         };
         if let Some(state) = &cc.wgpu_render_state {
-            crate::vue::guard::watch(&state.device, player.clone(), o.resumed);
+            // Une mesure interrompue ne se relance pas : son rapport dit où elle s'est arrêtée.
+            let tries = if o.measure.is_some() { crate::vue::guard::LIMIT } else { o.resumed };
+            crate::vue::guard::watch(&state.device, player.clone(), tries);
         }
         let mut app = Self {
             born: Some(o.born),
@@ -311,8 +323,11 @@ impl App {
             dt: 0.016,
             last_paint: Instant::now(),
             animated: false,
+            moving: false,
+            few_cores: false,
             capture: o.capture.map(crate::capture::Capture::new),
             gestures: o.gestures.then(crate::gestures::Gestures::new),
+            measure: o.measure.map(|d| crate::measure::Measure::new(d, o.born, card)),
             loading: Default::default(),
             looks_open: false,
             visual_time: 0.0,
@@ -346,6 +361,15 @@ impl App {
     /// Essai automatique : rien n'est enregistré, rien ne tourne en fond.
     pub fn trial(&self) -> bool {
         self.capture.is_some() || self.gestures.is_some()
+    }
+
+    /// Vrai si une animation bougeait à l'image précédente.
+    pub fn animated_before(&self) -> bool {
+        self.moving
+    }
+
+    pub fn measuring(&self) -> bool {
+        self.measure.is_some()
     }
 
     /// Début de l'image en cours.
@@ -820,6 +844,7 @@ impl App {
             title: track.as_ref().map_or(self.state.stream.as_deref().unwrap_or(empty), |t| &t.title),
             artist: track.as_ref().map_or("", |t| &t.artist),
             album: track.as_ref().map_or("", |t| &t.album),
+            genre: track.as_ref().map_or("", |t| &t.genre),
             year: track.as_ref().and_then(|t| t.year),
             quality: if track.is_some() || self.state.stream.is_some() { &quality } else { "" },
             cover,
@@ -871,8 +896,10 @@ impl App {
         // Pendant l'écoute vocale, le volume baissé n'est pas celui de l'utilisateur.
         if !self.assistant.view().listening {
             let a = &mut self.config.audio;
-            (a.volume, a.mute, a.shuffle, a.repeat, a.tempo) =
-                (self.state.volume, self.state.mute, self.state.shuffle, self.state.repeat, self.state.tempo);
+            (a.volume, a.mute, a.shuffle, a.repeat) =
+                (self.state.volume, self.state.mute, self.state.shuffle, self.state.repeat);
+            // La vitesse d'une partie n'est pas un réglage de l'auditeur.
+            a.tempo = self.arcade.tempo.unwrap_or(self.state.tempo);
         }
         if self.config == self.saved {
             self.dirty_since = None;
@@ -961,9 +988,23 @@ impl eframe::App for App {
             self.sync_config();
             self.vue.stages.save_when_idle();
         }
+        if let Some(m) = &mut self.measure {
+            m.keep_open(ctx);
+        }
         self.sync_theme(ctx);
         let active = self.state.playing || self.scan.running.load(Ordering::Relaxed);
-        ctx.request_repaint_after(Duration::from_millis(if active { 250 } else { 1000 }));
+        let still = self.vue.software && self.config.ui.quality == Quality::Auto && self.view != View::Game;
+        if self.few_cores != still {
+            self.few_cores = still;
+            crate::usage::few_cores(still);
+        }
+        // Chaque image dessinée par le processeur lui coûte cher : les secondes suffisent.
+        let wait = match (still, active) {
+            (false, true) => 250,
+            (false, false) | (true, true) => 1000,
+            (true, false) => 2000,
+        };
+        ctx.request_repaint_after(Duration::from_millis(wait));
     }
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -988,11 +1029,15 @@ impl eframe::App for App {
         self.covers.poll();
         self.breathe();
         self.listen();
-        self.animated = false;
+        self.moving = std::mem::take(&mut self.animated);
         self.vue.rect = None;
         if let Some(mut c) = self.capture.take() {
             c.step(self, &ctx);
             self.capture = Some(c);
+        }
+        if let Some(mut m) = self.measure.take() {
+            m.step(self, &ctx);
+            self.measure = Some(m);
         }
         self.handle_shortcuts(&ctx);
         // Dépôt depuis l'Explorateur : dans la file si elle est affichée, sinon lecture immédiate.
@@ -1035,6 +1080,9 @@ impl eframe::App for App {
         self.scan.cancel.store(true, Ordering::Relaxed);
         self.player.stop_recording();
         self.close_film();
+        if let Some(m) = &mut self.measure {
+            m.finish();
+        }
         if !self.trial() {
             self.save_config();
             self.vue.stages.flush();

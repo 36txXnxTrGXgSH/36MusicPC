@@ -13,6 +13,10 @@ $env:CARGO_ENCODED_RUSTFLAGS = @("-Ctarget-feature=+crt-static", "--remap-path-p
 # Meme chose pour le C++ de whisper.cpp et d'Opus : cl.exe lit ses options dans la variable CL.
 $oldCl = $env:CL
 $env:CL = "/d1trimfile:`"$root\\`" /d1trimfile:`"$cargoHome\\`" $oldCl"
+# whisper.cpp prendrait sinon les instructions du processeur de cette machine (AVX2) : l'application
+# s'arreterait net sur un processeur plus ancien.
+$env:GGML_NATIVE = 'OFF'; $env:GGML_SSE42 = 'ON'
+foreach ($i in 'AVX', 'AVX2', 'FMA', 'F16C', 'BMI2') { Set-Item "env:GGML_$i" 'OFF' }
 $ErrorActionPreference = 'Continue'
 cargo build --release --target-dir target\dist 2>&1 | ForEach-Object { "$_" }
 $code = $LASTEXITCODE
@@ -24,12 +28,15 @@ if ($code -ne 0) { throw 'Echec de la compilation.' }
 $bytes = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$root\target\dist\release\36musicpc.exe")).Replace("$([char]0)", '')
 foreach ($p in $root, $cargoHome, $rustupHome, $env:USERPROFILE) { if ($bytes.IndexOf($p, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "L'exe contient encore : $p (cargo clean -p whisper-rs-sys -p opusic-sys --release --target-dir target\dist)" } }
 $bytes = $null
+# Cargo ne voit pas un changement des options GGML : on verifie ce qui a vraiment servi.
+$sys = Get-ChildItem "$root\target\dist\release\build\whisper-rs-sys-*\out" | Sort-Object LastWriteTime | Select-Object -Last 1
+if (Get-ChildItem $sys.FullName -Recurse -Filter 'ggml-cpu.vcxproj' | Select-String 'AdvancedVectorExtensions' -Quiet) { throw 'whisper.cpp exige encore AVX (cargo clean -p whisper-rs-sys --release --target-dir target\dist)' }
 
 $name = "36MusicPC-$version"
 $stage = "$root\dist\$name"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
-Copy-Item "$root\target\dist\release\36musicpc.exe", "$root\LISEZ-MOI.md", "$root\LICENSE", "$root\LICENCES-TIERCES.txt" $stage
+Copy-Item "$root\target\dist\release\36musicpc.exe", "$root\LISEZ-MOI.md", "$root\LICENSE", "$root\NOTICE.md", "$root\LICENCES-TIERCES.txt" $stage
 
 # MSI
 $obj = "$root\dist\$name.wixobj"

@@ -23,6 +23,26 @@ pub struct Pick {
     pub group: u8,
 }
 
+/// Passages les plus intenses, en millisecondes : le refrain, le plus souvent. Quarante pour cent du
+/// morceau au plus, sinon rien ne ressort.
+pub fn peaks(map: &TrackMap) -> Vec<std::ops::Range<u32>> {
+    let end = |i: usize| map.sections.get(i + 1).map_or(map.duration_ms, |n| n.start_ms);
+    let mut order: Vec<usize> = (0..map.sections.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(map.sections[*i].level));
+    let mut left = map.duration_ms / 5 * 2;
+    let mut out = Vec::new();
+    for i in order {
+        let part = map.sections[i].start_ms..end(i);
+        let long = part.end.saturating_sub(part.start);
+        if long <= left && map.sections[i].level > 90 {
+            left -= long;
+            out.push(part);
+        }
+    }
+    out.sort_by_key(|p| p.start);
+    out
+}
+
 /// Hauteur d'une attaque, des graves aux aigus.
 pub fn pitch(o: &Onset) -> u32 {
     u32::from(o.band) * 256 + u32::from(o.height)
