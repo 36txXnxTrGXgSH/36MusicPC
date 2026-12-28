@@ -7,6 +7,7 @@
 <meta name="description" content="36MusicPC : lecteur et gestionnaire de musique pour Windows, animations 2D et 3D qui suivent le son, jeux créés à partir de vos morceaux, extraits sans perte, table de mixage. Léger, en français, sans aucune connexion internet.">
 <meta property="og:title" content="36MusicPC — votre musique, à regarder et à jouer">
 <meta property="og:description" content="Lecteur de musique pour Windows : animations qui suivent le son, jeux musicaux, extraits sans perte. En français, sans internet.">
+<meta property="og:video" content="https://36txxnxtrgxgsh.github.io/36MusicPC/video/36MusicPC.mp4">
 <meta property="og:image" content="https://36txxnxtrgxgsh.github.io/36MusicPC/images/01-accueil.png">
 <style>
   :root {
@@ -63,6 +64,21 @@
     box-shadow: 0 30px 80px rgba(0, 0, 0, .55);
     background: var(--fond-2);
   }
+
+  /* ---- vidéo de présentation */
+  .film { position: relative; }
+  .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  .lire {
+    position: absolute; inset: 0; margin: auto; width: 104px; height: 104px; border-radius: 50%;
+    border: 0; cursor: pointer; background: var(--accent); color: #04202c;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .5), 0 0 0 12px rgba(100, 191, 224, .18);
+    display: grid; place-items: center; transition: transform .2s ease, background .2s ease;
+  }
+  .lire:hover { transform: scale(1.06); background: #8ed6f0; }
+  .lire:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 6px; }
+  .lire svg { width: 40px; height: 40px; margin-left: 6px; }
+  .lire[hidden] { display: none; }
+  @media (max-width: 860px) { .lire { width: 64px; height: 64px; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); } .lire svg { width: 26px; height: 26px; margin-left: 4px; } }
 
   /* ---- sections */
   section { padding: 72px 0; border-bottom: 1px solid var(--trait); }
@@ -133,8 +149,26 @@
       <li>Version portable</li>
       <li>En français</li>
     </ul>
-    <img class="ecran" src="images/01-accueil.png" width="1600" height="900"
-         alt="La fenêtre de 36MusicPC : la grille des albums, et une animation des années 80 dans le panneau de droite">
+    <figure id="video">
+      <div class="film">
+        <video class="ecran" id="film" controls playsinline preload="none" width="1920" height="1080" poster="video/36MusicPC.jpg">
+          <source src="video/36MusicPC.mp4" type="video/mp4">
+          <track kind="captions" srclang="fr" label="Français" src="video/36MusicPC.vtt">
+          <a href="video/36MusicPC.mp4">Voir la vidéo de présentation</a>
+        </video>
+        <button class="lire" id="lire" type="button" aria-label="Lire la vidéo de présentation" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3.6v16.8c0 .9 1 1.5 1.8 1l13-8.4c.7-.5.7-1.5 0-2l-13-8.4c-.8-.5-1.8 .1-1.8 1z"/></svg></button>
+      </div>
+      <figcaption>Une minute dix, avec le son. La vidéo montre la version 1.7.0, en préparation : la version en téléchargement a moins d’animations. Bibliothèque et photos fictives.</figcaption>
+    </figure>
+    <script>
+      // Le grand bouton s'efface dès que la vidéo démarre.
+      (function () {
+        var film = document.getElementById('film'), lire = document.getElementById('lire');
+        lire.hidden = false;
+        lire.onclick = function () { film.play(); };
+        film.onplay = function () { lire.hidden = true; };
+      })();
+    </script>
   </div>
 </header>
 
@@ -188,6 +222,8 @@
 <section id="ecouter">
   <div class="page">
     <h2>Un vrai lecteur d'abord</h2>
+    <img class="ecran" src="images/01-accueil.png" width="1600" height="900" loading="lazy"
+         alt="La fenêtre de 36MusicPC : la grille des albums, et une animation des années 80 dans le panneau de droite">
     <div class="cartes">
       <div class="carte"><h3>Son</h3><p>Enchaînement sans blanc ou fondu, égaliseur à 10 bandes, volume égalisé, vitesse et tonalité séparées, mode exclusif et DSD.</p></div>
       <div class="carte"><h3>Bibliothèque</h3><p>Recherche instantanée, playlists intelligentes, étiquettes, doublons, titres proches à l'oreille, rangement du dossier avec annulation.</p></div>
