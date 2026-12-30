@@ -34,6 +34,14 @@ Trois sources d'images dans un shader :
 | Page tournée | le coin se soulève sur les temps ; au changement, la page s'enroule depuis ce coin et découvre la suivante |
 | Page déchirée | une bande part à chaque événement et laisse voir l'image suivante, bords blancs et fibres visibles |
 | Peinture | croquis au crayon, puis quatre couches de touches de plus en plus fines, qui suivent les formes, jusqu'à la photo |
+| Vieux téléviseur | l'image passe à l'antenne d'un poste à tube : balayage, neige, changement de chaîne |
+| Mur de téléviseurs | la photo occupe tout le mur, puis chaque poste reprend une image du dossier |
+| Apesanteur | les photos flottent devant la grande vitre d'une station, la Terre derrière |
+| Planètes d'images | la photo enveloppe une planète, les autres images du dossier sont ses lunes |
+| Cinéma en plein air | la photo sur un grand écran, le soir, devant des amis assis dans l'herbe |
+| Fenêtre du train | la photo est le paysage, vu de la banquette ; un tunnel amène la suivante |
+| Mur d'affiches | les photos sont collées, se décollent et se recouvrent |
+| Marée | la photo est posée sur le sable, une vague la recouvre et laisse la suivante |
 | Jeu : Pistes, Cibles, Glisse, Tambour | la scène du jeu dans un paysage qui change en avançant ; l'image du moment devant ou au centre, celles du dossier sur les côtés |
 
 Règles :
@@ -121,6 +129,19 @@ RTX 3080, qualité « Maximale », 28 décembre 2026. « Calcul » : temps de la
 | Page tournée | ajouté | 0,10 / 0,23 | 1,4 % | 8,6 % | 42 |
 | Page déchirée | ajouté | 0,46 / 1,09 | 6,6 % | 8,9 % | 29 |
 | Peinture | ajouté | 0,47 / 1,14 | 6,8 % | 8,0 % | 29 |
+
+Ajoutés dans la 1.8.0, mesurés le 30 décembre 2026 sur la carte seule :
+
+| Effet | Calcul, ms | Part |
+|---|---|---|
+| Vieux téléviseur | 0,34 / 0,85 | 5,1 % |
+| Mur de téléviseurs | 0,23 / 0,56 | 3,4 % |
+| Apesanteur | 0,44 / 1,01 | 6,1 % |
+| Planètes d'images | 0,33 / 0,92 | 5,5 % |
+| Cinéma en plein air | 0,30 / 0,86 | 5,2 % |
+| Fenêtre du train | 0,15 / 0,37 | 2,2 % |
+| Mur d'affiches | 0,24 / 0,48 | 2,9 % |
+| Marée | 0,24 / 0,57 | 3,4 % |
 
 - Le pourcentage de la fenêtre varie d'environ deux points d'une mesure à l'autre, selon la fréquence de la carte et les autres programmes ouverts. Huit effets ont été repris pour cette raison. L'allègement met deux à trois secondes à se régler : un effet peut dépasser 10 % pendant ce temps.
 - « Images/s » compte une ou deux images de plus par seconde, dues à l'outil de mesure.

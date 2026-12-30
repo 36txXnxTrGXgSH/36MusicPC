@@ -4,6 +4,7 @@
 use crate::app::App;
 use crate::model::{GroupKind, View};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, pos2, vec2};
+use m36_core::audio::scratch::Style;
 use m36_core::config::Mode;
 use m36_core::playback::queue::Repeat;
 use m36_core::playback::{Command, PlaybackController};
@@ -47,6 +48,8 @@ pub struct Gestures {
 }
 
 const HUB: Pos2 = pos2(1036.0, 409.0);
+/// Centre du disque quand le vinyle occupe la vue.
+const RECORD: Pos2 = pos2(719.0, 344.0);
 
 fn button(p: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
     Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers }
@@ -262,10 +265,10 @@ impl Gestures {
         });
         add("F3 : fin du contrôle", key(Key::F3, none), |a| !a.vue.control);
         add("bouton Variantes et couleurs", click(359.0, 711.0), |a| a.looks_open);
-        add("choisir un effet dans un rayon", [click(1148.0, 187.0), click(823.0, 217.0)].concat(), |a| {
+        add("choisir un effet dans un rayon", [click(1084.0, 184.0), click(779.0, 217.0)].concat(), |a| {
             a.look("diaporama").variant == 13
         });
-        add("choisir des couleurs", click(889.0, 394.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
+        add("choisir des couleurs", click(826.0, 394.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
         add("fermer l'apparence", click(1328.0, 45.0), |a| !a.looks_open);
         add("clic droit sur l'image", right_click(560.0, 200.0), |a| a.ctx.any_popup_open());
         add("menu : Scène", hover(620.0, 243.0), |a| a.ctx.any_popup_open());
@@ -507,6 +510,98 @@ impl Gestures {
             |a| a.touch.at_root(),
         );
         add("mode classique", key(Key::T, ctrl), |a| a.config.ui.mode == Mode::Classic);
+        // Le vinyle sous la main, en grand dans la fenêtre d'essai.
+        let vinyl: fn(&mut App) -> Vec<PathBuf> = |a| {
+            a.choose_visual("vinyle");
+            a.go(View::Visual);
+            a.config.ui.scratch_style = Style::Free;
+            a.config.ui.layer_table = false;
+            a.loading.done = None;
+            a.player.execute(Command::Play);
+            Vec::new()
+        };
+        let on = |degrees: f32| {
+            let a = degrees.to_radians();
+            RECORD + vec2(a.cos(), a.sin()) * 200.0
+        };
+        let press = |p: Pos2, pressed| vec![button(p, pressed, none)];
+        let grab = [vec![vec![Event::PointerMoved(on(0.0))], press(on(0.0), true)], rest(40)].concat();
+        let back = (1..=60).map(|i| vec![Event::PointerMoved(on(-6.0 * i as f32))]).collect();
+        push("vinyle : le disque attend la main", vinyl, rest(90), |a| {
+            a.turntable.hand.ready && a.turntable.over(Some(RECORD)) && a.state.playing
+        });
+        push("vinyle : le disque s'arrête sous la main", nothing, grab, |a| {
+            a.turntable.hand.held && a.turntable.hand.speed.abs() < 0.02 && a.turntable.hand.heat > 0.3
+        });
+        push("vinyle : un tour en arrière", nothing, back, |a| {
+            // Un tour vaut 1,8 seconde de musique.
+            (a.turntable.lag() - 1.8).abs() < 0.15 && a.turntable.hand.held
+        });
+        let mut cut = key(Key::A, Modifiers::SHIFT);
+        cut.truncate(1);
+        push("vinyle : Maj coupe le son", nothing, cut, |a| a.turntable.hand.fader < 0.01);
+        push("vinyle : lâché, il reprend sa vitesse", nothing, [press(on(0.0), false)].to_vec(), |a| {
+            !a.turntable.hand.held && a.turntable.hand.speed == 1.0 && a.state.playing
+        });
+        push(
+            "vinyle : deux appuis sur le disque ne changent pas la vue",
+            nothing,
+            [click(RECORD.x, RECORD.y + 90.0), click(RECORD.x, RECORD.y + 90.0), rest(30)].concat(),
+            |a| !a.fullscreen && a.view == View::Visual,
+        );
+        push("vinyle : style Transform", nothing, click(779.0, 26.0), |a| {
+            a.config.ui.scratch_style == Style::Transform
+        });
+        // En tactile, le même glissement changerait de titre s'il ne partait pas du disque.
+        let start_over: fn(&mut App) -> Vec<PathBuf> = |a| {
+            a.choose_visual("vinyle");
+            a.config.ui.scratch_style = Style::Free;
+            a.touch = Default::default();
+            Vec::new()
+        };
+        let show = [key(Key::T, ctrl), rest(20), click(HUB.x, HUB.y), rest(90)].concat();
+        push("vinyle : en tactile, il attend le doigt", start_over, show, |a| {
+            a.config.ui.mode == Mode::Touch && a.turntable.over(Some(pos2(420.0, 470.0)))
+        });
+        let start = pos2(420.0, 470.0);
+        let mut slide = vec![vec![Event::PointerMoved(start)], press(start, true)];
+        slide.extend((1..=20).map(|i| vec![Event::PointerMoved(start - vec2(i as f32 * 10.0, 0.0))]));
+        static HEARD: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let note: fn(&mut App) -> Vec<PathBuf> = |a| {
+            *HEARD.lock().unwrap_or_else(|e| e.into_inner()) = title(a).to_string();
+            Vec::new()
+        };
+        push("vinyle : en tactile, le glissement tourne le disque", note, slide, |a| {
+            a.turntable.hand.held && a.turntable.lag().abs() > 0.2
+        });
+        push(
+            "vinyle : en tactile, le titre n'a pas changé",
+            nothing,
+            [vec![press(start - vec2(200.0, 0.0), false)], rest(60)].concat(),
+            |a| {
+                !a.turntable.hand.held
+                    && a.state.playing
+                    && !a.touch.at_root()
+                    && title(a) == *HEARD.lock().unwrap_or_else(|e| e.into_inner())
+            },
+        );
+        push(
+            "vinyle : la bande est rendue en partant",
+            |a| {
+                a.choose_visual("pochette");
+                Vec::new()
+            },
+            rest(80),
+            |a| !a.turntable.on() && a.state.playing,
+        );
+        // M36_GESTE=vinyle : ces gestes seuls, après le chargement et un premier titre.
+        if let Ok(only) = std::env::var("M36_GESTE") {
+            let mut rank = 0;
+            steps.retain(|s| {
+                rank += 1;
+                rank <= 2 || s.name.contains(&only)
+            });
+        }
         Self {
             steps,
             frames: VecDeque::new(),

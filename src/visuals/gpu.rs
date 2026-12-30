@@ -6,7 +6,7 @@ use super::cue::Cue;
 use super::film::Still;
 use super::photo::{PILE, Photo, Pile, TILE, half};
 use super::world::{Pipes, Worlds};
-use super::{Family, Frame, Info, Path, Visualizer};
+use super::{Family, Frame, Info, Path, Visualizer, letters};
 use bytemuck::{Pod, Zeroable};
 use egui::Color32;
 use egui_wgpu::wgpu;
@@ -47,6 +47,14 @@ pub enum Kind {
     Mist,
     Paint,
     House,
+    Tube,
+    Posters,
+    Orbit,
+    Planets,
+    Gazers,
+    Train,
+    Shore,
+    Deck,
     Photo,
 }
 
@@ -110,7 +118,7 @@ impl Kind {
         }
     }
 
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 34] = [
         Self::Spectrum,
         Self::Waves,
         Self::Particles,
@@ -136,6 +144,14 @@ impl Kind {
         Self::Mist,
         Self::Paint,
         Self::House,
+        Self::Tube,
+        Self::Posters,
+        Self::Orbit,
+        Self::Planets,
+        Self::Gazers,
+        Self::Train,
+        Self::Shore,
+        Self::Deck,
         Self::Photo,
     ];
 
@@ -167,6 +183,14 @@ impl Kind {
             Self::Mist => &["Buée", "Miroir essuyé", "Dessins au doigt"],
             Self::Paint => &["Gestes", "Éclaboussures", "Aquarelle", "Formes"],
             Self::House => &["Jour et nuit", "Nuit de fête", "Belle journée", "Orage"],
+            Self::Tube => &["Salon", "Mur de postes", "Plein écran"],
+            Self::Posters => &["Mur de rue", "Grand panneau", "Colonne"],
+            Self::Orbit => &["Hublot", "Coupole", "Grande baie"],
+            Self::Planets => &["Vue d'ensemble", "Voyage", "Alignement"],
+            Self::Gazers => &["Colline", "Toit en ville", "Ponton"],
+            Self::Train => &["À vapeur", "Rapide", "À la fenêtre"],
+            Self::Shore => &["Grande plage", "Île", "Nuit lumineuse"],
+            Self::Deck => &["Disque noir", "Disque coloré", "Disque illustré"],
             Self::Photo => &[],
         }
     }
@@ -198,6 +222,14 @@ impl Kind {
             Self::Mist => wgsl!("mist.wgsl"),
             Self::Paint => wgsl!("paint.wgsl"),
             Self::House => wgsl!("house.wgsl"),
+            Self::Tube => wgsl!("tube.wgsl"),
+            Self::Posters => wgsl!("posters.wgsl"),
+            Self::Orbit => wgsl!("orbit.wgsl"),
+            Self::Planets => wgsl!("planets.wgsl"),
+            Self::Gazers => wgsl!("gazers.wgsl"),
+            Self::Train => wgsl!("train.wgsl"),
+            Self::Shore => wgsl!("shore.wgsl"),
+            Self::Deck => wgsl!("deck.wgsl"),
             Self::Photo => wgsl!("photo/base.wgsl"),
         }
     }
@@ -208,7 +240,7 @@ pub(crate) const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm
 const FEEDBACK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Un effet du diaporama par shader : chacun se construit vite, à la première utilisation.
-pub(crate) const EFFECTS: usize = 45;
+pub(crate) const EFFECTS: usize = 53;
 
 fn effect(part: u8) -> Text {
     match usize::from(part) % EFFECTS {
@@ -256,7 +288,15 @@ fn effect(part: u8) -> Text {
         41 => wgsl!("photo/essuie.wgsl"),
         42 => wgsl!("photo/page_tournee.wgsl"),
         43 => wgsl!("photo/page_dechiree.wgsl"),
-        _ => wgsl!("photo/peinture.wgsl"),
+        44 => wgsl!("photo/peinture.wgsl"),
+        45 => wgsl!("photo/televiseur.wgsl"),
+        46 => wgsl!("photo/mur_ecrans.wgsl"),
+        47 => wgsl!("photo/apesanteur.wgsl"),
+        48 => wgsl!("photo/planetes.wgsl"),
+        49 => wgsl!("photo/plein_air.wgsl"),
+        50 => wgsl!("photo/wagon.wgsl"),
+        51 => wgsl!("photo/affiches.wgsl"),
+        _ => wgsl!("photo/maree.wgsl"),
     }
 }
 
@@ -279,6 +319,12 @@ impl Key {
                     36..=39 => parts.extend([wgsl!("sky.wgsl"), wgsl!("photo/decor.wgsl")]),
                     40 | 41 => parts.extend([wgsl!("steam.wgsl"), wgsl!("photo/miroir.wgsl")]),
                     42 | 43 => parts.push(wgsl!("photo/papier.wgsl")),
+                    45 | 46 => parts.extend([wgsl!("letters.wgsl"), wgsl!("set.wgsl")]),
+                    47 | 48 => parts.push(wgsl!("earth.wgsl")),
+                    49 => parts.extend([wgsl!("sky.wgsl"), wgsl!("people.wgsl")]),
+                    50 => parts.extend([wgsl!("sky.wgsl"), wgsl!("rail.wgsl")]),
+                    51 => parts.extend([wgsl!("letters.wgsl"), wgsl!("wall.wgsl")]),
+                    52 => parts.extend([wgsl!("sky.wgsl"), wgsl!("coast.wgsl")]),
                     _ => {}
                 }
                 parts.push(effect(self.part));
@@ -287,6 +333,27 @@ impl Key {
             Kind::Mist => with(&[wgsl!("tools.wgsl"), wgsl!("steam.wgsl"), own]),
             Kind::Paint => with(&[wgsl!("tools.wgsl"), own]),
             Kind::House => with(&[wgsl!("tools.wgsl"), wgsl!("sky.wgsl"), own]),
+            Kind::Tube => with(&[wgsl!("tools.wgsl"), wgsl!("letters.wgsl"), wgsl!("set.wgsl"), own]),
+            Kind::Posters => with(&[
+                wgsl!("tools.wgsl"),
+                wgsl!("sky.wgsl"),
+                wgsl!("letters.wgsl"),
+                wgsl!("wall.wgsl"),
+                own,
+            ]),
+            Kind::Orbit | Kind::Planets => {
+                with(&[wgsl!("tools.wgsl"), wgsl!("letters.wgsl"), wgsl!("earth.wgsl"), own])
+            }
+            Kind::Gazers => with(&[wgsl!("tools.wgsl"), wgsl!("sky.wgsl"), wgsl!("people.wgsl"), own]),
+            Kind::Train => with(&[
+                wgsl!("tools.wgsl"),
+                wgsl!("sky.wgsl"),
+                wgsl!("letters.wgsl"),
+                wgsl!("rail.wgsl"),
+                own,
+            ]),
+            Kind::Shore => with(&[wgsl!("tools.wgsl"), wgsl!("sky.wgsl"), wgsl!("coast.wgsl"), own]),
+            Kind::Deck => with(&[wgsl!("tools.wgsl"), own]),
             k if k.is_world() => with(&[wgsl!("world/base.wgsl"), own]),
             _ => with(&[own]),
         }
@@ -469,8 +536,12 @@ pub fn photo(s: PhotoScene, f: &Frame<'_>, colors: [Color32; 3]) -> Shader {
     u.ahead = [h[VOICE], h[DROP], f.sound.surge, s.share];
     (u.side[0], u.side[1], u.side[2]) = (s.hand[0], s.hand[1], s.worn);
     [u.sky, u.land] = s.sky.pack();
-    u.view.copy_from_slice(&s.notes[..4]);
-    u.before.copy_from_slice(&s.notes[4..]);
+    if super::slideshow::play(s.style).is_some() {
+        u.view.copy_from_slice(&s.notes[..4]);
+        u.before.copy_from_slice(&s.notes[4..]);
+    } else {
+        [u.view, u.before] = letters::pack(f.title, f.artist, f.year);
+    }
     Shader {
         key: style_key(s.style),
         uniforms: u,
@@ -1187,13 +1258,28 @@ impl Visualizer for ShaderVisual {
             Kind::House => {
                 ("maison", "Maison 3D", "Un immeuble vivant, du matin à la nuit, par tous les temps")
             }
+            Kind::Tube => {
+                ("televiseur", "Vieux téléviseur", "Un poste à tube qui grésille et change de chaîne")
+            }
+            Kind::Posters => {
+                ("affiches", "Affiches", "Des affiches collées, décollées et recouvertes en musique")
+            }
+            Kind::Orbit => ("hublot", "Hublot 3D", "La Terre vue d'une station spatiale"),
+            Kind::Planets => ("planetes", "Système solaire 3D", "Le Soleil et toutes ses planètes"),
+            Kind::Gazers => {
+                ("contemplation", "Sous le ciel", "Des amis regardent passer les jours et les nuits")
+            }
+            Kind::Train => ("train", "Train", "Un train qui traverse villes, campagnes et bords de mer"),
+            Kind::Shore => ("plage", "Plage", "La mer et le sable vus du ciel, à toute heure"),
+            Kind::Deck => ("vinyle", "Vinyle", "Le décor de la platine"),
             Kind::Photo => ("photo", "Photo", "Diaporama"),
         };
         let family = match self.kind {
             Kind::Spectrum | Kind::Waves => Family::Classic,
             k if k.is_world() => Family::Deep,
             Kind::Terrain | Kind::City | Kind::Tunnel | Kind::Sculpture | Kind::House => Family::Deep,
-            Kind::Seventies | Kind::Eighties | Kind::Y2k | Kind::Retro => Family::Eras,
+            Kind::Orbit | Kind::Planets => Family::Deep,
+            Kind::Seventies | Kind::Eighties | Kind::Y2k | Kind::Retro | Kind::Tube => Family::Eras,
             Kind::Photo => Family::Words,
             _ => Family::Flat,
         };
@@ -1209,36 +1295,55 @@ impl Visualizer for ShaderVisual {
         // Ces scènes ont besoin d'un fond sombre, même avec un thème clair.
         let back = super::mix(p.background, Color32::BLACK, if is_light(p.background) { 0.94 } else { 0.35 });
         let mut s = shader(self.kind, f, [p.accent, p.secondary, back]);
-        if matches!(self.kind, Kind::Mist | Kind::Paint | Kind::House) {
+        if let Some(gap) = pause_between(self.kind) {
             let u = &mut s.uniforms;
-            // Un miroir reste essuyé un moment ; ailleurs, les événements se suivent de plus près.
-            u.eye = self.cue.step(f, if self.kind == Kind::Mist { [8.0, 12.0] } else { [2.0, 5.0] });
+            u.eye = self.cue.step(f, gap);
             let mut sky = self.climate.step(f);
-            if self.kind == Kind::House {
-                place_house(&mut sky, f);
-            }
+            keep_hour(self.kind, &mut sky, f);
             [u.sky, u.land] = sky.pack();
             let h = f.sound.hits;
             u.up = [h[KICK], h[SNARE], h[HAT], h[BASS]];
             u.ahead = [h[VOICE], h[DROP], f.sound.surge, 0.0];
+            [u.view, u.before] = letters::pack(f.title, f.artist, f.year);
         }
         Some(s)
     }
 }
 
-/// Les variantes de la maison tiennent l'heure ou le temps qu'elles annoncent.
-fn place_house(sky: &mut Sky, f: &Frame<'_>) {
+/// Secondes entre deux événements d'une animation mise en scène, au moins et au plus.
+fn pause_between(kind: Kind) -> Option<[f32; 2]> {
+    Some(match kind {
+        // Un miroir reste essuyé un moment ; ailleurs, les événements se suivent de plus près.
+        Kind::Mist => [8.0, 12.0],
+        Kind::Paint | Kind::House | Kind::Orbit | Kind::Planets | Kind::Shore => [2.0, 5.0],
+        Kind::Tube => [3.2, 8.0],
+        Kind::Posters => [2.6, 5.5],
+        // Le temps de s'asseoir, de s'allonger, de montrer une étoile.
+        Kind::Gazers => [2.4, 5.0],
+        Kind::Train => [3.0, 7.0],
+        _ => return None,
+    })
+}
+
+/// Animations mises en scène par le programme : les plus riches.
+#[cfg(test)]
+pub(crate) fn staged(kind: Kind) -> bool {
+    kind == Kind::Deck || pause_between(kind).is_some()
+}
+
+/// Certaines variantes tiennent l'heure ou le temps qu'elles annoncent.
+fn keep_hour(kind: Kind, sky: &mut Sky, f: &Frame<'_>) {
     let sway = (f.time * 0.021).sin() as f32;
-    match f.look.variant {
-        1 => {
+    match (kind, f.look.variant) {
+        (Kind::House, 1) => {
             sky.hour = (0.97 + 0.12 * sway).fract();
             (sky.cloud, sky.rain, sky.bolt.1) = (sky.cloud * 0.4, 0.0, 60.0);
         }
-        2 => {
+        (Kind::House, 2) => {
             sky.hour = 0.5 + 0.17 * sway;
             (sky.cloud, sky.rain, sky.bolt.1) = (0.18 + 0.2 * (0.5 - 0.5 * sway), 0.0, 60.0);
         }
-        3 => {
+        (Kind::House, 3) => {
             sky.hour = 0.80 + 0.05 * sway;
             (sky.cloud, sky.rain, sky.wet) = (1.0, 1.0, 1.0);
             if sky.bolt.1 > 30.0 {
@@ -1246,6 +1351,11 @@ fn place_house(sky: &mut Sky, f: &Frame<'_>) {
                 let s = &f.sound;
                 sky.bolt = (s.beat_count / 16, s.since + (s.beat_count % 16) as f32 * 60.0 / s.bpm.max(60.0));
             }
+        }
+        // La mer ne brille que la nuit.
+        (Kind::Shore, 2) => {
+            sky.hour = (0.99 + 0.07 * sway).fract();
+            (sky.cloud, sky.rain, sky.wet) = (sky.cloud * 0.4, 0.0, 0.0);
         }
         // En essai, l'heure et le temps peuvent être imposés pour regarder chaque moment.
         #[cfg(test)]

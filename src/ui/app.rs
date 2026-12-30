@@ -84,6 +84,7 @@ pub struct App {
     pub covers: Covers,
     pub vue: crate::vue::View,
     pub extract: crate::extract::Saving,
+    pub turntable: crate::platine::Turntable,
     pub arcade: crate::jeu::Arcade,
     /// Position de lecture lissée, pour les animations.
     pub place: f64,
@@ -292,6 +293,7 @@ impl App {
             theme_key: None,
             vue,
             extract: Default::default(),
+            turntable: Default::default(),
             arcade: Default::default(),
             place: 0.0,
             engine,
@@ -831,6 +833,9 @@ impl App {
             let k = Look { variant: l.variant, intensity: look.intensity * l.intensity, ..look };
             (k, p, speed * l.speed * life)
         };
+        let taken = still || forced.is_some() || self.view == View::Game;
+        let hand =
+            if !taken && self.plays_vinyl(&scene) { self.scratch(ui, rect) } else { Default::default() };
         let quality = self.state.info.quality();
         let avatar = self.assistant.view().state;
         let empty = "Rien en lecture";
@@ -860,11 +865,13 @@ impl App {
             tier: self.vue.tier(),
             backdrop: true,
             path: Default::default(),
+            hand,
         };
         let mut engine = std::mem::take(&mut self.engine);
         engine.paint(ui, rect, &scene, &frame, &looks);
-        self.animated |= engine.fading || (engine.animated && life > 0.0);
+        self.animated |= engine.fading || (engine.animated && life > 0.0) || self.turntable.busy();
         self.engine = engine;
+        self.fader_bar(ui, rect, hand);
         self.vue.rect = Some(rect);
         self.vue.shown = Some(Instant::now());
         if self.config.ui.view_info && forced.is_none() && self.view != View::Game {
@@ -1048,6 +1055,7 @@ impl eframe::App for App {
             self.open_paths(dropped, !queue);
         }
         self.watch_game();
+        self.leave_turntable();
         match self.config.ui.mode {
             _ if self.view == View::Game => self.game_view(ui),
             Mode::Classic => self.classic(ui),

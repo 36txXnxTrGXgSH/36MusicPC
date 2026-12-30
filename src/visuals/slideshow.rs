@@ -59,33 +59,47 @@ pub const STYLES: [&str; gpu::EFFECTS + 1] = [
     "Page tournée",
     "Page déchirée",
     "Peinture",
+    "Vieux téléviseur",
+    "Mur de téléviseurs",
+    "Apesanteur",
+    "Planètes d'images",
+    "Cinéma en plein air",
+    "Fenêtre du train",
+    "Mur d'affiches",
+    "Marée",
 ];
 /// Les effets, rangés pour le menu : titre du rayon, puis indices dans `STYLES`.
-pub const SHELVES: [(&str, &[usize]); 7] = [
+pub const SHELVES: [(&str, &[usize]); 8] = [
     ("Image entière", &[1, 7, 12, 25, 21, 8, 30, 11, 31, 26]),
     ("Manga et BD", &[32, 35, 36, 33, 34]),
     ("Contours", &[2, 3, 4, 5, 6, 20, 18]),
     ("Matières", &[41, 42, 43, 44, 45]),
     ("Découpée", &[13, 14, 15, 16, 9, 10]),
-    ("Plusieurs images", &[17, 19, 22, 23, 24, 29, 27, 28]),
+    ("Décors", &[46, 50, 51, 53]),
+    ("Plusieurs images", &[17, 19, 22, 23, 24, 29, 27, 28, 52, 47, 48, 49]),
     ("Jeux", &[37, 38, 39, 40]),
 ];
 /// Images dont un effet se sert en plus de celle de l'écran : la suivante, les vignettes.
 const AFTER: u8 = 1;
 const SMALL: u8 = 2;
+/// Rang du « Cinéma en plein air ».
+const OPEN_AIR: usize = 49;
 const NEEDS: [u8; gpu::EFFECTS] = [
     0, 0, 0, 0, 0, 0, 0, AFTER, 0, AFTER, AFTER, 0, 0, AFTER, AFTER, AFTER, SMALL, AFTER, SMALL, 0, 0, SMALL,
     SMALL, SMALL, AFTER, AFTER, SMALL, SMALL, SMALL, 0, 0, 0, 0, AFTER, 0, 0, SMALL, SMALL, SMALL, SMALL, 0,
-    0, AFTER, AFTER, 0,
+    0, AFTER, AFTER, 0, 0, SMALL, SMALL, SMALL, 0, 0, SMALL, 0,
 ];
 pub const PARTICLES: [&str; 6] = ["Aucune", "Poussière", "Neige", "Pluie", "Braises", "Lucioles"];
 pub const TRANSITIONS: [&str; 6] = ["Fondu", "Plongée", "Glitch", "Brûlure", "Balayage", "Spectre"];
 /// Styles proposés d'office, avec un sujet net et sans.
-const WITH: [usize; 21] = [1, 31, 42, 25, 6, 44, 33, 17, 2, 41, 34, 15, 4, 43, 32, 24, 20, 40, 35, 13, 14];
-const WITHOUT: [usize; 24] =
-    [3, 34, 44, 12, 5, 42, 33, 19, 11, 41, 31, 15, 4, 43, 32, 24, 8, 40, 14, 35, 10, 13, 17, 20];
+const WITH: [usize; 25] =
+    [1, 31, 42, 25, 45, 6, 44, 33, 17, 49, 2, 41, 34, 15, 52, 4, 43, 32, 24, 50, 20, 40, 35, 13, 14];
+const WITHOUT: [usize; 28] = [
+    3, 34, 44, 12, 50, 5, 42, 33, 19, 45, 11, 41, 31, 15, 52, 4, 43, 32, 24, 49, 8, 40, 14, 35, 10, 13, 17,
+    20,
+];
 /// S'y ajoutent, dans un dossier d'au moins quatre images, ceux qui en montrent plusieurs.
-const MANY: [usize; 12] = [16, 28, 21, 36, 23, 26, 38, 18, 37, 27, 22, 39];
+const MANY: [usize; 16] = [16, 28, 51, 21, 36, 47, 23, 26, 38, 46, 18, 37, 48, 27, 22, 39];
 
 /// Secondes entre deux événements d'un effet, au moins et au plus ; `own` : ceux déjà passés sur
 /// cette image.
@@ -117,6 +131,10 @@ fn relay(style: usize) -> Option<f32> {
         PAGE => Some(1.5),
         TEAR => Some(1.9),
         44 => Some(1.2),
+        // Un tunnel, une vague ou un coup de brosse le temps de changer.
+        45 | 46 => Some(1.1),
+        47..=50 => Some(1.8),
+        51 | 52 => Some(2.2),
         _ => None,
     }
 }
@@ -340,7 +358,12 @@ impl Visualizer for Slideshow {
         let cue = self.cue.step(f, gap(style, self.own));
         self.own = cue[3];
         let (notes, hand) = play(style).map(|p| self.notes.near(f, p)).unwrap_or_default();
-        let sky = self.climate.step(f);
+        let mut sky = self.climate.step(f);
+        // Le cinéma en plein air ne joue que la nuit tombée.
+        if style == OPEN_AIR {
+            sky.hour = (0.90 + 0.10 * (f.time * 0.017).sin() as f32).fract();
+            (sky.cloud, sky.rain, sky.wet) = (sky.cloud * 0.4, 0.0, 0.0);
+        }
         let photo = self.shown.as_ref()?;
         let k = self.count as f32 * 2.4;
         let colors =
@@ -475,7 +498,7 @@ mod tests {
         let source = include_str!("gpu.rs");
         for (style, needs) in NEEDS.iter().enumerate() {
             let line = source.split(&format!("        {style} => wgsl!(\"photo/")).nth(1);
-            let name = line.map_or("peinture.wgsl", |l| l.split('"').next().unwrap());
+            let name = line.map_or("maree.wgsl", |l| l.split('"').next().unwrap());
             let text = std::fs::read_to_string(dir.join(name)).unwrap();
             let uses = |words: &[&str]| words.iter().any(|w| text.contains(w));
             assert_eq!(needs & AFTER != 0, uses(&["coming(", "(after,", "next_sheet("]), "{name}");

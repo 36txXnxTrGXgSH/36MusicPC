@@ -8,7 +8,7 @@ Lecteur et gestionnaire de musique Windows, local, 100 % Rust. À lire une fois 
 |---|---|---|
 | `src/analyse/` | `m36-analyse` | Bandes, timbre, tonalité, attaques et tempo : en direct (`live`) et pour tout le morceau (`map`). Rien de Windows |
 | `src/jeux/` | `m36-jeux` | Partitions, jugement, score, calage. Aucun affichage, aucune horloge |
-| `src/core/audio/` | `m36-core` | Décodage (`decode.rs` + `dsd`, `midi`, `mf`), DSP (`dsp`, `stretch`), sorties (`output`, `wasapi_exclusive`), moteur (`engine`), fil d'analyse (`listen`), extraits (`export/`) |
+| `src/core/audio/` | `m36-core` | Décodage (`decode.rs` + `dsd`, `midi`, `mf`), DSP (`dsp`, `stretch`), sorties (`output`, `wasapi_exclusive`), moteur (`engine`), scratch (`scratch`), fil d'analyse (`listen`), extraits (`export/`) |
 | `src/core/video.rs` | `m36-core` | Vidéo H.264 + AAC par Media Foundation |
 | `src/core/playback/` | `m36-core` | File (`queue`), contrat `PlaybackController`, `Player` qui relie file + moteur + bibliothèque |
 | `src/core/library/` | `m36-core` | SQLite (`db`), analyse des dossiers (`scan`), playlists, tags, analyse sonore, paroles, surveillance |

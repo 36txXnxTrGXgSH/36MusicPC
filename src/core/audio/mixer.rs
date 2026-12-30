@@ -2,6 +2,7 @@
 
 use super::blips::{Blips, Voice};
 use super::dsp::{AtomicF32, Biquad, Equalizer, Limiter, volume_curve};
+use super::scratch::{Feed, Platter, Scratch};
 use super::tap::Tap;
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -32,6 +33,7 @@ pub struct DeckShared {
     /// −1 = passe-bas fermé, 0 = neutre, +1 = passe-haut.
     pub filter: AtomicF32,
     pub level: AtomicF32,
+    pub scratch: Scratch,
 }
 
 impl Default for DeckShared {
@@ -48,6 +50,7 @@ impl Default for DeckShared {
             high: AtomicF32::default(),
             filter: AtomicF32::default(),
             level: AtomicF32::default(),
+            scratch: Scratch::default(),
         }
     }
 }
@@ -91,6 +94,9 @@ impl Default for MasterShared {
 struct Deck {
     shared: Arc<DeckShared>,
     ring: Consumer<f32>,
+    /// Trames sorties du tampon : le disque tenu à la main peut en rejouer d'anciennes.
+    taken: u64,
+    platter: Option<Platter>,
     gate: f32,
     gain: [f32; 2],
     tone: [Biquad; 3],
@@ -102,23 +108,59 @@ struct Deck {
 impl Deck {
     /// Jette les trames périmées après un déplacement.
     fn discard(&mut self) {
-        let played = self.shared.played.load(Ordering::Relaxed);
         let until = self.shared.discard_until.load(Ordering::Acquire);
-        if until > played {
-            let n = ((until - played) as usize).min(self.ring.slots() / 2);
+        if until > self.taken {
+            let n = ((until - self.taken) as usize).min(self.ring.slots() / 2);
             if let Ok(chunk) = self.ring.read_chunk(n * 2) {
                 chunk.commit_all();
-                self.shared.played.store(played + n as u64, Ordering::Release);
+                self.taken += n as u64;
+                self.shared.played.store(self.taken, Ordering::Release);
             }
         }
     }
 
     fn discarding(&self) -> bool {
-        self.shared.discard_until.load(Ordering::Acquire) > self.shared.played.load(Ordering::Relaxed)
+        self.shared.discard_until.load(Ordering::Acquire) > self.taken
+    }
+
+    /// Prend la bande que le moteur prête, ou la rend.
+    fn trade(&mut self) {
+        let s = &self.shared.scratch;
+        let wanted = s.on.load(Ordering::Acquire) && !self.shared.bypass.load(Ordering::Relaxed);
+        if wanted == self.platter.is_some() {
+            return;
+        }
+        let Some(mut slot) = s.slot.try_lock() else { return };
+        if wanted {
+            let Some(tape) = slot.take() else { return };
+            let until = self.shared.discard_until.load(Ordering::Acquire).min(self.taken);
+            self.platter = Some(Platter::new(tape, self.taken, until, self.gate, Platter::grabs(s)));
+        } else if let Some(p) = self.platter.take() {
+            // Ce que le disque n'avait pas encore rejoué est passé : le moteur s'y replace avant.
+            self.gate = p.speed().clamp(0.0, 1.0);
+            *slot = Some(p.into_tape());
+            self.shared.played.store(self.taken, Ordering::Release);
+        }
+        s.ready.store(wanted, Ordering::Release);
     }
 
     /// Remplit `buf` et renvoie le nombre de trames utiles.
-    fn pull(&mut self, buf: &mut [f32]) -> usize {
+    fn pull(&mut self, buf: &mut [f32], rate: u32) -> usize {
+        self.trade();
+        if let Some(p) = &mut self.platter {
+            let mut feed = Feed {
+                ring: &mut self.ring,
+                taken: &mut self.taken,
+                playing: self.shared.playing.load(Ordering::Relaxed),
+                until: self.shared.discard_until.load(Ordering::Acquire),
+                rate,
+            };
+            let n = p.spin(buf, &self.shared.scratch, &mut feed);
+            let lag = self.taken.saturating_sub(p.heard());
+            self.shared.scratch.lag.store(lag as u32, Ordering::Relaxed);
+            self.shared.played.store(p.heard(), Ordering::Release);
+            return n;
+        }
         let frames = buf.len() / 2;
         let mut done = 0;
         while done < frames {
@@ -141,9 +183,8 @@ impl Deck {
             }
             let mut n = want.min(self.ring.slots() / 2);
             if discarding {
-                let played = self.shared.played.load(Ordering::Relaxed);
                 let until = self.shared.discard_until.load(Ordering::Acquire);
-                n = n.min(until.saturating_sub(played) as usize);
+                n = n.min(until.saturating_sub(self.taken) as usize);
             }
             if n == 0 {
                 // Rien à fondre : on ferme la porte d'un coup.
@@ -165,7 +206,8 @@ impl Deck {
                     f[1] *= self.gate;
                 }
             }
-            self.shared.played.fetch_add(n as u64, Ordering::Release);
+            self.taken += n as u64;
+            self.shared.played.store(self.taken, Ordering::Release);
             done += n;
         }
         done
@@ -245,6 +287,8 @@ impl Mixer {
             .into_iter()
             .map(|(shared, ring)| Deck {
                 gain: [shared.gain.get(); 2],
+                taken: shared.played.load(Ordering::Relaxed),
+                platter: None,
                 shared,
                 ring,
                 gate: 0.0,
@@ -281,7 +325,19 @@ impl Mixer {
     pub fn flush(&mut self) {
         for d in &mut self.decks {
             d.gate = 0.0;
-            d.discard();
+            d.trade();
+            if let Some(p) = &mut d.platter {
+                p.follow(&mut Feed {
+                    ring: &mut d.ring,
+                    taken: &mut d.taken,
+                    playing: false,
+                    until: d.shared.discard_until.load(Ordering::Acquire),
+                    rate: self.rate,
+                });
+                d.shared.played.store(p.heard(), Ordering::Release);
+            } else {
+                d.discard();
+            }
         }
     }
 
@@ -296,18 +352,18 @@ impl Mixer {
         out.fill(0.0);
         let bypass = self.decks[0].shared.bypass.load(Ordering::Relaxed);
         if bypass {
-            self.decks[0].pull(out);
+            self.decks[0].pull(out, self.rate);
             return;
         }
         for d in &mut self.decks {
             let buf = &mut self.buf[..out.len()];
             let playing = d.shared.playing.load(Ordering::Relaxed);
-            let n = d.pull(buf);
+            let n = d.pull(buf, self.rate);
             if n == 0 {
                 d.shared.level.set(d.shared.level.get() * 0.9);
                 continue;
             }
-            if playing && n * 2 < buf.len() {
+            if playing && n * 2 < buf.len() && !d.shared.scratch.held.load(Ordering::Relaxed) {
                 self.master.underruns.fetch_add(1, Ordering::Relaxed);
             }
             d.shape(&mut buf[..n * 2], self.rate);

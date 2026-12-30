@@ -119,7 +119,8 @@ impl App {
             id,
             self.state.position,
             f64::from(self.dt),
-            self.state.playing,
+            // Sous la main, la position suit le disque, pas l'horloge.
+            self.state.playing && !self.turntable.busy(),
             self.state.tempo.speed,
         );
         self.place = at;
@@ -133,7 +134,7 @@ impl App {
         if !self.animated {
             return;
         }
-        v.sound.refresh(self.state.playing);
+        v.sound.refresh(self.state.playing || self.turntable.busy());
         if let Some(t) = track.filter(|t| v.maps.settled(t.id)) {
             // La carte du titre suivant se prépare pendant celui-ci.
             let (items, current) = self.player.queue();
@@ -205,7 +206,9 @@ impl App {
     pub fn breathe(&mut self) {
         let v = &mut self.vue;
         v.paused_for = if self.state.playing { 0.0 } else { v.paused_for + self.dt };
-        let awake = self.state.playing || !self.config.ui.rest || v.paused_for < 2.0 || v.film.is_some();
+        let busy = self.turntable.busy();
+        let awake =
+            self.state.playing || !self.config.ui.rest || v.paused_for < 2.0 || v.film.is_some() || busy;
         let step = self.dt / if awake { 0.4 } else { 2.5 };
         v.life = (v.life + if awake { step } else { -step }).clamp(0.0, 1.0);
     }
@@ -265,7 +268,9 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(400));
             return;
         }
-        let step = Duration::from_secs_f32(self.vue.pace.interval());
+        // La main sur le disque demande une image qui la suit de près.
+        let most = if self.turntable.busy() { 1.0 / 60.0 } else { 1.0 };
+        let step = Duration::from_secs_f32(self.vue.pace.interval().min(most));
         // Chaque image part à l'heure de la précédente plus un nombre entier de balayages : un réveil
         // en retard ne décale pas la suite.
         let now = Instant::now();

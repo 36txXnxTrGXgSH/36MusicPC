@@ -3,6 +3,7 @@
 use crate::fonts::icons;
 use crate::theme::Theme;
 use egui::{Response, RichText, Sense, Ui, vec2};
+use m36_core::audio::scratch::Style;
 
 pub const DEVICE: &str = "Le casque, les enceintes ou le convertisseur qui joue le son. « Celui de Windows » suit le choix fait dans Windows, même s'il change pendant l'écoute.";
 pub const EXCLUSIVE: &str = "Normalement, Windows mélange le son de tous les programmes et le convertit à une fréquence commune.\n\nEn mode exclusif, 36MusicPC parle seul à la carte son, à la fréquence du fichier : rien n'est converti en route.\n\nÀ savoir : les autres programmes deviennent muets, et la différence s'entend surtout avec un bon convertisseur. Dans le doute, laissez cette case vide.";
@@ -24,12 +25,24 @@ pub const WHISPER: &str = "Whisper transforme votre voix en texte, sur ce PC. «
 pub const WAKE: &str = "Le micro reste ouvert et attend ce mot pour vous écouter. Le son est traité sur ce PC et n'est pas conservé.";
 pub const SCALE: &str = "Agrandit ou réduit toute l'interface. Aussi avec Ctrl et la molette.";
 pub const QUALITY: &str = "« Automatique » garde les animations sous la part de carte graphique choisie en dessous, et les allège aussi quand la carte peine, par exemple pendant un jeu. La musique n'est jamais touchée.\n\n« Maximale » calcule tout. Si un effet du diaporama dépasse 10 % de la carte, il affiche moins d'images par seconde, jusqu'à 28 environ. L'image garde toute sa finesse.";
-pub const SHARE: &str = "Part de la carte graphique que les animations essaient de ne pas dépasser, comme l'affiche le Gestionnaire des tâches. Les animations 3D ont droit au double.\n\nQuand l'ordinateur est calme, la carte tourne au ralenti : 5 % de presque rien. La touche F3 montre la consommation en direct.";
+pub const SHARE: &str = "Part de la carte graphique que les animations essaient de ne pas dépasser, comme l'affiche le Gestionnaire des tâches. Les animations 3D et les grands paysages ont droit au double.\n\nQuand l'ordinateur est calme, la carte tourne au ralenti : 5 % de presque rien. La touche F3 montre la consommation en direct.";
 pub const REST: &str = "Coché : les animations ralentissent puis se figent quand la musique s'arrête, et ne consomment plus rien. Elles s'arrêtent aussi quand une autre fenêtre cache 36MusicPC.";
 /// Parts proposées pour la carte graphique, en pour cent.
 pub const SHARES: [(f32, &str); 4] = [(5.0, "5 %"), (10.0, "10 %"), (20.0, "20 %"), (100.0, "Sans limite")];
 pub const FPS: &str = "Au-delà de 60, le mouvement est un peu plus fluide sur un écran rapide, mais la carte graphique travaille davantage. 30 convient à un ordinateur portable sur batterie.";
 pub const BEATS: &str = "« Au rythme » change d'image toutes les seize frappes suivies, ou à chaque drop si c'est lui qui est suivi.";
+pub const SCRATCH: &str = "Attrapez le disque avec la souris ou le doigt : la musique suit votre main, en avant, en arrière ou à l'arrêt. Lâchez-le : le moteur le relance.\n\nClic droit, touche Maj ou second doigt coupent le son, comme le fader d'une table de mixage. Dix secondes de musique restent en mémoire pour revenir en arrière.";
+
+/// Ce que fait le fader pendant un scratch.
+pub fn fader(style: Style) -> &'static str {
+    match style {
+        Style::Free => "Le son passe toujours : c'est vous qui le coupez. Le scratch de base, dit « baby ».",
+        Style::Chirp => "Le son se coupe à chaque changement de sens : le geste gazouille.",
+        Style::Transform => "Le son est haché quatre fois par temps, au rythme du morceau.",
+        Style::Flare => "Un clic de fader coupe chaque geste en deux quand la main ralentit.",
+    }
+}
+
 pub const PULSE: &str = "Chaque voyant bat avec sa source dans le titre en cours. Si l'image semble à contretemps, choisissez celle que vous entendez le mieux. Ce choix vaut pour toutes les animations.";
 pub const MIX_TEMPO: &str = "Vitesse de la platine, en pourcentage. « Caler le tempo » la règle pour que deux titres battent ensemble.";
 pub const MIX_EQ: &str = "Coupe ou renforce cette partie du son. Pour un mélange propre, baissez les graves d'une platine avant de monter l'autre.";

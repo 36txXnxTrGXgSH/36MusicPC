@@ -1272,7 +1272,8 @@ impl App {
             self.layer_table(&mut child);
         }
         self.framed_visual(ui, r, None);
-        if self.visual_zone(ui, r).double_clicked() {
+        let zone = self.visual_zone(ui, r);
+        if zone.double_clicked() && !self.turntable.over(zone.interact_pointer_pos()) {
             let ctx = ui.ctx().clone();
             self.set_fullscreen(&ctx, true);
         }
@@ -1297,7 +1298,8 @@ impl App {
             }
             return;
         }
-        if zone.double_clicked() || (!self.vue.popup && ui.input(|i| i.key_pressed(Key::Escape))) {
+        let twice = zone.double_clicked() && !self.turntable.over(zone.interact_pointer_pos());
+        if twice || (!self.vue.popup && ui.input(|i| i.key_pressed(Key::Escape))) {
             self.set_fullscreen(&ctx, false);
             return;
         }

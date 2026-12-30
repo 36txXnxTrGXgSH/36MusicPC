@@ -510,7 +510,7 @@ impl App {
         let foot = size * 3.0;
         let x = rect.center().x;
         let r = ui.interact(rect, ui.scope_id().with("lecture-tactile"), Sense::click_and_drag());
-        if r.dragged() {
+        if r.dragged() && !self.turntable.holding() {
             self.touch.slide = r.total_drag_delta().unwrap_or(self.touch.slide);
         }
         if self.scene_name().is_none() && !self.config.ui.scene_auto && self.config.ui.visual == "pochette" {
@@ -612,6 +612,9 @@ impl App {
             );
         }
         // Gestes : gauche et droite changent de titre, le bas revient au menu.
+        if self.turntable.holding() {
+            self.touch.slide = Vec2::ZERO;
+        }
         if r.drag_stopped() {
             let d = std::mem::take(&mut self.touch.slide);
             if d.x.abs() > 80.0 && d.x.abs() > d.y.abs() * 1.5 {
@@ -619,7 +622,7 @@ impl App {
             } else if d.y > 90.0 {
                 self.touch_back();
             }
-        } else if r.clicked() {
+        } else if r.clicked() && !self.turntable.picked {
             self.player.execute(Command::Toggle);
         }
     }

@@ -9,13 +9,14 @@ pub mod engine;
 pub mod film;
 pub mod glisse;
 pub mod gpu;
+mod letters;
 mod lyrics;
 pub mod photo;
 pub mod pictures;
 mod platform;
 pub mod slideshow;
 pub mod subject;
-mod vinyl;
+pub mod vinyl;
 mod vu;
 mod world;
 
@@ -68,6 +69,27 @@ pub struct Look {
     pub from_image: bool,
 }
 
+/// Le disque du vinyle sous la main.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Hand {
+    /// Faux tant que le son ne suit pas le disque : il tourne alors tout seul.
+    pub ready: bool,
+    pub held: bool,
+    /// Tours faits par le disque, et vitesse : 1 pour la lecture normale, négative en arrière.
+    pub turn: f32,
+    pub speed: f32,
+    /// Écart cumulé avec la vitesse normale, en tours.
+    pub slip: f32,
+    /// Ouverture du fader, de 0 à 1.
+    pub fader: f32,
+    /// Ambiance du scratch, de 0 à 1 ; elle retombe quand le disque est relâché.
+    pub heat: f32,
+    /// Secondes depuis le dernier changement de sens.
+    pub flip: f32,
+    /// Doigt posé sur le disque, en rayons depuis le centre.
+    pub at: Option<egui::Vec2>,
+}
+
 /// Tout ce qu'un visualiseur peut montrer à cet instant.
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
@@ -98,6 +120,7 @@ pub struct Frame<'a> {
     /// Vrai si rien n'est dessiné dessous : le visualiseur peint alors son fond.
     pub backdrop: bool,
     pub path: Path,
+    pub hand: Hand,
 }
 
 /// Chemin d'une couche dans un monde 3D : il avance plus vite sur une musique vive.
@@ -211,11 +234,17 @@ pub fn registry() -> Vec<Box<dyn Visualizer>> {
         Box::new(ShaderVisual::new(Kind::Modern)),
         Box::new(ShaderVisual::new(Kind::Mist)),
         Box::new(ShaderVisual::new(Kind::Paint)),
+        Box::new(ShaderVisual::new(Kind::Posters)),
+        Box::new(ShaderVisual::new(Kind::Gazers)),
+        Box::new(ShaderVisual::new(Kind::Train)),
+        Box::new(ShaderVisual::new(Kind::Shore)),
         Box::new(ShaderVisual::new(Kind::Terrain)),
         Box::new(ShaderVisual::new(Kind::City)),
         Box::new(ShaderVisual::new(Kind::Tunnel)),
         Box::new(ShaderVisual::new(Kind::Sculpture)),
         Box::new(ShaderVisual::new(Kind::House)),
+        Box::new(ShaderVisual::new(Kind::Orbit)),
+        Box::new(ShaderVisual::new(Kind::Planets)),
         Box::new(ShaderVisual::new(Kind::Land)),
         Box::new(ShaderVisual::new(Kind::Swarm)),
         Box::new(ShaderVisual::new(Kind::Solid)),
@@ -223,6 +252,7 @@ pub fn registry() -> Vec<Box<dyn Visualizer>> {
         Box::new(ShaderVisual::new(Kind::Seventies)),
         Box::new(ShaderVisual::new(Kind::Eighties)),
         Box::new(ShaderVisual::new(Kind::Y2k)),
+        Box::new(ShaderVisual::new(Kind::Tube)),
         Box::new(platform::Platform::default()),
         Box::new(ShaderVisual::new(Kind::Retro)),
         Box::new(slideshow::Slideshow::default()),

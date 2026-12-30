@@ -55,16 +55,24 @@ Des animations rangées par familles : classiques, 2D, 3D, époques, jeu vidéo,
 
 ![Douze animations parmi plus de cent](docs/images/02-animations.jpg)
 
-- **34 animations**, 154 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
+![Neuf vues des lieux ajoutés en 1.8](docs/images/09-lieux.jpg)
+
+- **41 animations**, 183 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
 - **« Selon la musique »** choisit la scène d'après le tempo, la tonalité et l'énergie, et change sur un temps fort.
 - **Mondes en 3D** construits par le son : un même titre redonne toujours le même monde.
 - **« Plateforme »** : un petit héros en pixels court et saute au rythme du morceau, dans un monde sans fin. Dix décors, le jour, la nuit et la pluie s'enchaînent sans jamais recharger le niveau.
 - **« Maison 3D »** : une rue du matin à la nuit, sous le soleil, la pluie ou l'orage. La nuit, les fenêtres jouent la musique.
+- **« Vinyle » à scratcher** : posez la souris ou le doigt sur le disque, et la musique suit votre main, en avant comme en arrière. Pendant le scratch, la pièce devient une salle de concert.
+- **« Sous le ciel »**, **« Train »**, **« Plage »** : des lieux qui vivent du matin à la nuit, au soleil ou sous l'orage, sans jamais se recharger.
+- **« Hublot »** et **« Système solaire »** : la Terre vue d'une station spatiale, et toutes les planètes.
+- **« Vieux téléviseur »** et **« Affiches »** : un poste cathodique qui grésille, et un mur où les affiches se décollent et se recouvrent.
 - **« Buée »** et **« Peinture »** : un miroir de douche embué, à deviner ou à essuyer, et des toiles abstraites peintes par le morceau.
-- **Diaporama** de vos images, avec quarante-cinq effets au rythme du morceau : page de BD, page tournée ou déchirée, peinture, buée, table de jeu, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
+- **Diaporama** de vos images, avec cinquante-trois effets au rythme du morceau : page de BD, page tournée ou déchirée, peinture, buée, table de jeu, vieux téléviseur, fenêtre du train, cinéma en plein air, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
   JPEG, PNG, WebP, GIF, SVG et bien d'autres, animations comprises.
 - **Table visuelle** : opacité, mélange et bande de son écoutée, couche par couche.
 - **Capture** d'une image, ou **film** de l'animation avec le son.
+
+![Le vinyle sous la main : la musique suit le geste](docs/images/10-scratch.jpg)
 
 ![« Plateforme » : le petit héros dans la prairie](docs/images/03-plateforme.jpg)
 

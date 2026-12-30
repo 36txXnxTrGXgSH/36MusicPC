@@ -4,7 +4,7 @@
 
 ## État
 
-Version 1.7.0. Licence propriétaire depuis cette version (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
+Version 1.8.0. Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
 
 ## Où toucher
 
@@ -23,6 +23,9 @@ Version 1.7.0. Licence propriétaire depuis cette version (`docs/LICENSING.md`).
 | Décor ou véhicule de Glisse | `Place` ou `Craft` dans `src/jeux/glide.rs`, dessin dans `glisse/decor.rs` et `glisse.wgsl` |
 | Environnement de Plateforme | `Env` dans `src/visuals/platform/env.rs`, un nom dans `variants()`, un pays dans `Env::of` ; personnages dans `art.rs` ; monde déjà posé dans `world.rs` |
 | Heure, météo et lieux des paysages | `src/visuals/climate.rs` ; ciel des shaders dans `sky.wgsl`, paysages dans `photo/decor.wgsl` ; dans Glisse, `glisse/trip.rs` |
+| Scratch du vinyle | son dans `src/core/audio/scratch.rs` (`Tape`, `Platter`) et `mixer.rs` ; main, bandeau et coupures dans `src/ui/platine.rs` ; dessin dans `vinyl.rs` et `deck.wgsl` ; règles dans `specs/audio.md` |
+| Ciel, train, plage, espace, téléviseur, affiches | `gazers`, `train` + `rail`, `shore` + `coast`, `orbit` + `earth`, `planets`, `tube` + `set`, `posters` + `wall` (`.wgsl`) ; personnages dans `people.wgsl` |
+| Lettres dessinées dans un shader | `src/visuals/letters.rs` et `letters.wgsl` ; `python outils/lettres.py "MOT"` prépare un mot |
 | Maison, buée, peinture | `house.wgsl`, `mist.wgsl`, `paint.wgsl` ; buée et miroir communs dans `steam.wgsl` et `photo/miroir.wgsl` |
 | Famille d'une animation | `Family` dans `src/visuals/lib.rs` ; `family:` dans une scène `.ron` |
 | Consommation, cadence, mise au repos | `engine/pace.rs` (paliers, images par seconde calées sur l'écran), `App::schedule`, `src/ui/usage.rs` (relevés), `src/ui/measure.rs` (`--mesure`), `App::breathe` et `watch_cover` dans `src/ui/vue/mod.rs` |
@@ -50,7 +53,9 @@ cargo run -- --donnees <dossier> --gestes <musique>              clics et touche
 ```
 
 `M36_ECRANS=diaporama,reglages` limite les captures ; `M36_IMAGES` et `M36_IMAGE` choisissent le dossier et la première image, `M36_TAILLE=520x420` la fenêtre.
+`M36_VUES=plage,train` avec `--mesure` : ces animations seules, relevées deux fois chacune.
 `M36_EFFETS=1` avec `--mesure` : chaque effet du diaporama, l'un après l'autre. `gpu_diaporama` : la même chose sans la fenêtre, avec une image de chaque effet (`M36_SORTIE=<dossier>`).
+`M36_GESTE=vinyle` avec `--gestes` : ces gestes seuls. `M36_MAIN="1.5,0.8"` dans les essais de la carte : vitesse et chaleur du scratch ; `M36_CIEL` : heure, nuages, pluie.
 Carte graphique (libre) : `cargo test -p m36-visuals --release gpu_ -- --ignored --nocapture --test-threads 1`.
 Vitesse des calculs : `cargo bench`. Épreuves d'ensemble avec seuils : `cargo test --test epreuves -- --nocapture` (`M36_LONG=1` pour 30 min de lecture).
 Sans carte graphique : `M36_CARTE=basic` prend le rendu logiciel de Windows.

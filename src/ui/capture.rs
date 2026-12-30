@@ -256,6 +256,7 @@ impl Capture {
                 a.looks_open = true;
             }),
         );
+        add("apparence-vinyle", Box::new(|a| a.choose_visual("vinyle")));
         add("apparence-diaporama", Box::new(|a| a.choose_visual("diaporama")));
         add("controle", Box::new(|a| (a.looks_open, a.vue.control) = (false, true)));
         add("fin-controle", Box::new(|a| a.vue.control = false));

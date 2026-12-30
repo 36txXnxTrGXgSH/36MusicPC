@@ -1,0 +1,103 @@
+// « Affiches » : un mur de rue, un grand panneau ou une colonne. Des affiches inventées, dont celle du
+// morceau en cours ; un événement de la musique en colle une, une autre se décolle et tombe.
+fn seg(p: vec2f, a: vec2f, b: vec2f) -> f32 { let e = b - a; return length(p - a - e * clamp(dot(p - a, e) / dot(e, e), 0.0, 1.0)); }
+struct Inks { paper_: vec3f, a: vec3f, b: vec3f, dark: vec3f };
+fn inks(k: f32) -> Inks {
+  switch i32(k * 8.0) % 8 {
+    case 0: { return Inks(vec3f(0.93, 0.88, 0.76), vec3f(0.88, 0.24, 0.14), vec3f(0.96, 0.66, 0.16), vec3f(0.09, 0.09, 0.13)); }
+    case 1: { return Inks(vec3f(0.08, 0.16, 0.26), vec3f(0.98, 0.70, 0.28), vec3f(0.20, 0.62, 0.66), vec3f(0.96, 0.93, 0.84)); }
+    case 2: { return Inks(vec3f(0.95, 0.72, 0.20), vec3f(0.12, 0.13, 0.17), vec3f(0.86, 0.22, 0.18), vec3f(0.10, 0.09, 0.10)); }
+    case 3: { return Inks(vec3f(0.93, 0.91, 0.86), vec3f(0.10, 0.34, 0.62), vec3f(0.92, 0.36, 0.42), vec3f(0.07, 0.10, 0.20)); }
+    case 4: { return Inks(vec3f(0.78, 0.18, 0.15), vec3f(0.96, 0.90, 0.78), vec3f(0.13, 0.12, 0.14), vec3f(0.98, 0.93, 0.80)); }
+    case 5: { return Inks(vec3f(0.12, 0.42, 0.38), vec3f(0.97, 0.86, 0.62), vec3f(0.95, 0.48, 0.24), vec3f(0.99, 0.95, 0.84)); }
+    case 6: { return Inks(vec3f(0.94, 0.80, 0.76), vec3f(0.42, 0.16, 0.46), vec3f(0.96, 0.45, 0.36), vec3f(0.16, 0.08, 0.22)); }
+    default: { let a = mix(u.accent.rgb, vec3f(0.9), 0.12); return Inks(vec3f(0.94, 0.92, 0.88), a, u.second.rgb, vec3f(0.08, 0.08, 0.11)); }
+  }
+}
+fn halftone(p: vec2f, v: f32, n: f32) -> f32 { let q = rot(0.6) * p * n; return smoothstep(0.06, -0.06, length(fract(q) - 0.5) - 0.62 * sqrt(clamp(v, 0.0, 1.0))); }
+// Gros titre et artiste, ou un mot fixe quand rien ne s'écrit.
+fn headline(p: vec2f, y: f32, half_: vec2f, w: f32, f: f32) -> f32 { if (rows_of(0) < 0.5) { return ink(centred(vec4u(0x50ce3c3u, 0x512u, 0x0u, 0x0u), 7, p - vec2f(0.0, y), half_.y) - w, f); } return ink(fitted(0, p - vec2f(0.0, y), half_) - w, f); }
+fn byline(p: vec2f, y: f32, half_: vec2f, w: f32, f: f32) -> f32 { return ink(fitted(1, p - vec2f(0.0, y), half_) - w, f); }
+// Une affiche en hauteur : `p` de −0,35 à 0,35 en largeur, de −0,5 à 0,5 de haut en bas.
+fn design(p: vec2f, id: f32, f: f32) -> vec3f {
+  let h = hash2(vec2f(id, 41.0)); let c0 = inks(h.x); var c = c0.paper_; let b = u.beat * u.look.y; let r = length(p);
+  switch i32(id) % 11 {
+    case 0: { let q = p - vec2f(0.0, 0.14); let l = length(q); let n = l * 13.0 - u.time * 0.25; let k = floor(n); c = mix(c, mix(c0.a, c0.b, fract(k * 0.5) * 2.0), ink(abs(fract(n) - 0.5) - 0.10 - 0.22 * band(fract(k * 0.13)), f * 13.0) * step(l, 0.62)); c = mix(c, c0.paper_, ink(p.y + 0.145, f)); c = mix(c, c0.dark, headline(p, -0.345, vec2f(0.30, 0.110), 0.0125, f)); return mix(c, c0.a, byline(p, -0.185, vec2f(0.28, 0.025), 0.0045, f)); }
+    case 1: { let q = rot(0.62) * p; let n = 9.0; let i = floor((q.y + 0.6) * n); let v = band(fract(i * 0.21 + 0.05)); c = mix(c, mix(c0.a, c0.b, step(0.5, fract(i * 0.5))), ink(abs(fract((q.y + 0.6) * n) - 0.5) - 0.36, f * n) * step(q.x, -0.42 + 0.95 * v) ); c = mix(c, c0.paper_, ink(-(p.y - 0.255), f)); c = mix(c, c0.dark, headline(p, 0.345, vec2f(0.30, 0.070), 0.0095, f)); return mix(c, c0.a, byline(p, 0.455, vec2f(0.29, 0.020), 0.0036, f)); }
+    case 2: {
+      let q = p - vec2f(0.0, 0.075); let l = length(q); let turn = u.time * 0.8; c = mix(c, c0.a, ink(abs(p.x) - 0.31, f) * ink(abs(q.y) - 0.31, f)); c = mix(c, vec3f(0.055), ink(l - 0.285, f)); let an = atan2(q.y, q.x); c += vec3f(0.16) * ink(l - 0.283, f) * step(0.11, l) * (pow(abs(cos(an - 0.7)), 18.0) + 0.25 * step(0.5, fract(l * 60.0))); c = mix(c, c0.b, ink(l - 0.105, f)); let e = rot(-turn) * q; c = mix(c, c0.dark, ink(max(abs(length(e) - 0.070) - 0.004, -e.x), f)); c = mix(c, c0.paper_, ink(l - 0.012, f)); c = mix(c, c0.dark, ink(centred(vec4u(0x50ce3c3u, 0x512u, 0x0u, 0x0u), 7, p + vec2f(0.0, 0.375), 0.088) - 0.0115, f)); return mix(c, c0.dark, byline(p, 0.435, vec2f(0.30, 0.030), 0.0052, f));
+    }
+    case 3: {
+      let sky_ = mix(c0.b, c0.a, smoothstep(-0.45, 0.10, p.y)); c = sky_; let sun = length(p - vec2f(0.06, -0.02)) - 0.165 - 0.012 * b; c = mix(c, c0.paper_, ink(sun, f) * step(0.12, fract(p.y * 20.0 + 0.1) + step(p.y, -0.05))); let m1 = p.y - 0.13 + 0.16 * noise(vec2f(p.x * 7.0 + id, 1.0)); let m2 = p.y - 0.24 + 0.14 * noise(vec2f(p.x * 11.0 + id, 4.0)); c = mix(c, mix(c0.a, c0.dark, 0.45), ink(-m1, f)); c = mix(c, mix(c0.a, c0.dark, 0.85), ink(-m2, f)); c = mix(c, c0.paper_, ink(centred(vec4u(0x70593d6u, 0x5u, 0x0u, 0x0u), 6, p - vec2f(0.0, 0.40), 0.095) - 0.0125, f)); return mix(c, c0.paper_, ink(abs(box(p, vec2f(0.325, 0.475), 0.0)) - 0.004, f));
+    }
+    case 4: {
+      let an = atan2(p.y + 0.04, p.x) / TAU * 24.0; c = mix(c, c0.b, ink(abs(fract(an + u.time * 0.12) - 0.5) - 0.25, f * 8.0 / max(r, 0.05)) * step(0.02, r)); let q = rot(-0.42) * (p - vec2f(0.02, 0.0)) * (1.0 - 0.03 * b); let head = length((q + vec2f(0.0, 0.11)) * vec2f(1.0, 0.86)) - 0.098; let grid = max(abs(fract(q.x * 40.0) - 0.5), abs(fract(q.y * 40.0) - 0.5)); let body = max(abs(q.x) - 0.052 + 0.10 * (q.y - 0.0), max(-q.y - 0.02, q.y - 0.27)); c = mix(c, c0.dark, ink(min(body, head) - 0.010, f)); c = mix(c, c0.a, ink(body, f)); c = mix(c, mix(vec3f(0.80), vec3f(0.30), smoothstep(0.38, 0.46, grid)), ink(head, f)); c = mix(c, c0.dark, ink(abs(q.y + 0.018) - 0.012, f) * ink(abs(q.x) - 0.060, f));
+      let plate = ink(-(p.y - 0.29), f); c = mix(c, c0.dark, plate); c = mix(c, c0.paper_, byline(p, 0.395, vec2f(0.29, 0.060), 0.0085, f)); return mix(c, c0.dark, ink(centred(vec4u(0xf4c0143u, 0x489u, 0x0u, 0x0u), 7, p + vec2f(0.0, 0.40), 0.082) - 0.0115, f));
+    }
+    case 5: {
+      let v = 0.55 - 0.9 * p.y; c = mix(c, c0.b, halftone(p, v, 34.0)); let s = box(p - vec2f(0.0, 0.06), vec2f(0.185, 0.30), 0.02); c = mix(c, c0.dark, ink(s, f)); for (var i = 0; i < 2; i++) { let big = f32(i); let q = p - vec2f(0.0, mix(-0.105, 0.155, big)); let l = length(q); let size = mix(0.080, 0.145, big) ; let push = (0.018 * select(u.up.y, u.up.x, i == 1)) * u.look.y; c = mix(c, mix(c0.paper_, c0.dark, 0.35), ink(l - size, f)); c = mix(c, c0.dark, ink(l - size * 0.88, f)); c = mix(c, mix(c0.dark, c0.a, 0.55 + 0.45 * step(0.5, fract((l + push) * 40.0))), ink(l - size * 0.80, f)); c = mix(c, c0.b, ink(l - size * 0.34 - push, f)); }
+      return mix(c, c0.dark, ink(centred(vec4u(0x4381487u, 0x301080u, 0x0u, 0x0u), 9, p + vec2f(0.0, 0.415), 0.072) - 0.0100, f));
+    }
+    case 6: { c = c0.a; let k = select(spelled(0, 0, 0), 10u, rows_of(0) < 0.5); var g = k; if (g == 0u) { g = spelled(0, 1, 0); } if (g == 0u) { g = 13u; } let d = glyph(g, (p + vec2f(0.21, 0.40)) / 0.21) * 0.21; c = mix(c, c0.dark, ink(glyph(g, (p + vec2f(0.185, 0.375)) / 0.21) * 0.21 - 0.062, f)); c = mix(c, c0.paper_, ink(d - 0.062, f)); c = mix(c, c0.b, ink(abs(d - 0.030 - 0.012 * b) - 0.0055, f) * step(d, 0.062)); return mix(c, c0.paper_, byline(p, 0.455, vec2f(0.29, 0.018), 0.0036, f)); }
+    case 7: {
+      c = c0.dark * select(1.0, 0.18, luma(c0.dark) > 0.5); let st = hash2(floor(p * 26.0)); c += vec3f(0.9) * smoothstep(0.10, 0.03, length(fract(p * 26.0) - 0.5)) * step(0.86, st.x) * (0.4 + 0.8 * band(st.y)); let q = p - vec2f(0.08, 0.16); let m = length(q) - 0.235; c = mix(c, vec3f(0.92, 0.88, 0.72) * (0.82 + 0.25 * noise(q * 13.0)), ink(m, f)); let cr = length(q - vec2f(-0.06, -0.05)) - 0.042; c = mix(c, vec3f(0.78, 0.74, 0.60), ink(min(cr, min(length(q - vec2f(0.09, 0.03)) - 0.028, length(q - vec2f(-0.02, 0.10)) - 0.034)), f)); let r_ = rot(-0.7) * (p - vec2f(-0.10, -0.12 - 0.012 * b)); let hull = max(length(vec2f(abs(r_.x) + 0.085, r_.y * 0.62)) - 0.125, r_.y - 0.10); let fin = max(abs(r_.x) - 0.075 + 1.1 * (0.10 - r_.y) , r_.y - 0.115); let fire = length(vec2f(r_.x, (r_.y - 0.135) * 0.38)) - 0.022 - 0.014 * u.bass; c = mix(c, c0.b, ink(fire, f)); c = mix(c, c0.a, ink(max(fin, 0.02 - r_.y), f)); c = mix(c, c0.paper_, ink(hull, f)); c = mix(c, c0.a, ink(length(r_ - vec2f(0.0, -0.02)) - 0.017, f)); return mix(c, vec3f(0.96, 0.92, 0.80), ink(centred(vec4u(0x14e54cu, 0x0u, 0x0u, 0x0u), 4, p + vec2f(0.0, 0.39), 0.11) - 0.0145, f));
+    }
+    case 8: {
+      let q = p - vec2f(-0.02, 0.10); c = mix(c, c0.a, ink(length(p - vec2f(0.0, 0.04)) - 0.29, f)); let cup = max(length(q * vec2f(1.0, 0.92)) - 0.155, -q.y - 0.01); let ear = abs(length(q - vec2f(0.155, 0.045)) - 0.050) - 0.014; let dish = length(vec2f(q.x, (q.y - 0.165) * 6.0)) - 0.205; c = mix(c, c0.paper_, ink(min(cup, min(max(ear, 0.12 - q.x), dish)), f)); c = mix(c, c0.dark, ink(length(vec2f(q.x, (q.y + 0.012) * 7.0)) - 0.135, f)); for (var i = 0; i < 3; i++) { let x = q.x - 0.065 * (f32(i) - 1.0) - 0.018 * sin(q.y * 26.0 + u.time * 1.6 + f32(i)); c = mix(c, c0.paper_, ink(abs(x) - 0.0095 * smoothstep(-0.24, -0.08, q.y), f) * step(q.y, -0.045) * step(-0.12 - 0.13 * band(0.2 + 0.25 * f32(i)), q.y) * 0.9); } return mix(c, c0.dark, ink(centred(vec4u(0x146043u, 0x0u, 0x0u, 0x0u), 4, p + vec2f(0.0, 0.40), 0.115) - 0.0165, f));
+    }
+    case 9: {
+      let q = p - vec2f(0.0, 0.05); let an = atan2(q.x, q.y + 0.34); let roof = max(abs(q.x) - (q.y + 0.24) * 1.35 - 0.012, max(-q.y - 0.24, q.y + 0.02)); let wall_ = max(abs(q.x) - 0.285 + 0.02 * sin(q.y * 9.0), max(-q.y - 0.02, q.y - 0.24)); c = mix(c, c0.b, step(0.5, fract(atan2(p.y - 0.05, p.x) * 3.0)) * 0.35); let s = step(0.5, fract(an * 4.2)); let s2 = step(0.5, fract(q.x * 8.0)); c = mix(c, mix(c0.a, c0.paper_, s), ink(roof, f)); c = mix(c, mix(c0.a, c0.paper_, s2) * 0.93, ink(wall_, f)); let door = max(abs(q.x) - 0.05 - 0.10 * (q.y - 0.06), max(0.06 - q.y, q.y - 0.24)); c = mix(c, c0.dark, ink(door, f)); let flag = max(abs(q.x - 0.035 - 0.008 * sin(u.time * 5.0)) - 0.035, abs(q.y + 0.285) - 0.018); c = mix(c, c0.a, ink(flag, f)); c = mix(c, c0.dark, ink(max(abs(q.x) - 0.003, abs(q.y + 0.27) - 0.036), f)); let bulb = length(vec2f(fract(q.x * 15.0) - 0.5, (q.y + 0.02) * 15.0)) - 0.24; c = mix(c, mix(c0.b, vec3f(1.0, 0.95, 0.7), step(0.5, fract(floor(q.x * 15.0) * 0.5 + u.subject.w * 0.5))), ink(bulb, f * 15.0) * step(abs(q.x), 0.29)); return mix(c, c0.dark, ink(centred(vec4u(0x15452243u, 0x5u, 0x0u, 0x0u), 6, p + vec2f(0.0, 0.415), 0.088) - 0.0125, f));
+    }
+    default: {
+      let q = p + vec2f(0.0, 0.02); let lid = length(vec2f(q.x, abs(q.y) + 0.20)) - 0.345; c = mix(c, c0.a, ink(lid - 0.022, f)); c = mix(c, c0.paper_ * 1.03, ink(lid, f)); let l = length(q); let a = atan2(q.y, q.x) / TAU + 0.5; let n = 48.0; let v = loopband((floor(a * n) + 0.5) / n); c = mix(c, mix(c0.b, c0.a, v), ink(l - 0.062 - 0.068 * v, f) * step(abs(fract(a * n) - 0.5), 0.33) * step(lid, 0.0)); c = mix(c, c0.dark, ink(l - 0.056 - 0.010 * b, f)); c = mix(c, c0.paper_, ink(length(q - vec2f(0.020, -0.022)) - 0.014, f)); c = mix(c, c0.dark, headline(p, -0.355, vec2f(0.30, 0.085), 0.0105, f)); return mix(c, c0.dark, byline(p, 0.375, vec2f(0.29, 0.045), 0.0065, f));
+    }
+  }
+}
+// Un grand panneau reprend le même dessin, avec le titre à côté.
+fn broad(p: vec2f, id: f32, f: f32) -> vec3f {
+  let h = hash2(vec2f(id, 41.0)); let c0 = inks(h.x); if (p.x < -0.36) { return design(p + vec2f(0.72, 0.0), id, f); }
+  var c = mix(c0.paper_, c0.a, 0.10 + 0.10 * step(0.5, fract((p.x + p.y) * 6.0))); let q = p - vec2f(0.37, 0.0); c = mix(c, c0.dark, headline(q, -0.09, vec2f(0.62, 0.25), 0.0225, f)); c = mix(c, c0.a, byline(q, 0.275, vec2f(0.60, 0.065), 0.0105, f)); let n = 30.0; let x = floor(q.x * n); let v = band(clamp(x / n / 1.5 + 0.5, 0.0, 1.0)); return mix(c, c0.b, step(abs(fract(q.x * n) - 0.5), 0.32) * step(0.5 - 0.10 * v, p.y));
+}
+fn sheet(q: vec2f, id: f32, f: f32) -> vec3f { if (variant() == 1) { return broad((q - 0.5) * vec2f(2.2, 1.0), id, f); } return design((q - 0.5) * vec2f(0.70, 1.0), id, f); }
+
+// Le grand panneau : des bandes collées l'une après l'autre, ou toute l'affiche qui se détache.
+fn hoarding(p: vec2f) -> vec3f {
+  let f = px(); let wide = ratio(); let half_ = vec2f(min(0.80, wide * 0.44), min(0.80, wide * 0.44) / 2.2); let at = p - vec2f(0.0, 0.045); let n = u.eye.x; let t = since(); let mode = i32(n) % 2;
+  var c = heaven(vec2f(p.x, p.y + 0.42), wide * 0.5, u.time * 0.02); let night = 1.0 - day();
+  // La ville derrière, puis la charpente et la passerelle.
+  for (var l = 0; l < 2; l++) { let k = f32(l); let x = p.x * (7.0 - 2.5 * k) + 13.0 * k; let i = floor(x); let h = hash2(vec2f(i, 5.0 + k)); let tall = -0.40 + 0.06 * (1.0 - k) + 0.20 * h.x * h.x + 0.04 * band(h.y) * u.look.y * (1.0 - k); if (p.y < tall) { let g = vec2f(fract(x) * 8.0, p.y * 60.0); let w = hash2(floor(g) + i * 9.0 + k); let win = step(0.62, w.x) * step(abs(fract(g.x) - 0.5), 0.28) * step(abs(fract(g.y) - 0.5), 0.28) * night; c = mix(air(0.06, 0.4) * 0.55, vec3f(0.05, 0.055, 0.075), 0.45 + 0.3 * k) + vec3f(1.0, 0.75, 0.42) * win * (0.15 + 0.6 * band(w.y)); } }
+  let light = ambient() * 1.15 + sunlight() * 0.65; let steel = vec3f(0.16, 0.18, 0.20) * (0.35 + light); let under = at.y + half_.y; for (var i = 0; i < 3; i++) { let x = (f32(i) - 1.0) * half_.x * 0.66; let d = max(abs(p.x - x) - 0.022, under); c = mix(c, steel * (1.2 - 14.0 * abs(p.x - x)), covered(d)); }
+  let lattice = min(abs(fract((p.x + p.y) * 7.0) - 0.5), abs(fract((p.x - p.y) * 7.0) - 0.5)) / 7.0 - 0.004; c = mix(c, steel * 0.8, covered(max(lattice, max(abs(p.x) - half_.x * 0.66, max(under, -under - 0.13))))); let frame_ = box(at, half_ + 0.020, 0.004); c = mix(c, steel * 1.4 * (0.8 + 0.5 * step(0.0, at.y)), covered(frame_));
+  var s = Sheet(vec2f(0.0), half_, 0.0, n, 0.0, 9.0, 0.0, 0.0, 0.8); var face_ = vec3f(0.0);
+  if (box(at, half_, 0.0) < 0.004) {
+    let k = floor((at.x / half_.x * 0.5 + 0.5) * 5.0); let strip = (fract((at.x / half_.x * 0.5 + 0.5) * 5.0)); var old = s; old.id = n - 1.0;
+    if (mode == 0) { s.laid = clamp((t - 0.30 * k) / 0.55, 0.0, 1.0); if (s.laid >= 1.0) { s.laid = 1.0 + t - 0.30 * k; } let lo = peek(at, old); face_ = face_of(lo, old, f); let l = peek(at, s); if (l.d < 0.0 && s.laid > 0.0) { face_ = face_of(l, s, f); } else { face_ *= 1.0 - 0.35 * smoothstep(0.03, 0.0, l.d) * step(0.001, s.laid); } }
+    else { s.lift = 0.0; let l0 = peek(at, s); face_ = face_of(l0, s, f); if (t < 1.7) { old.lift = 0.02 + pow(t, 2.0) * 0.92; let l = peek(at, old); if (l.d < 0.0) { face_ = face_of(l, old, f); } else { face_ *= 1.0 - 0.45 * smoothstep(0.06, 0.0, l.d); } } }
+    // Joints des bandes, puis les projecteurs du haut.
+    face_ *= 1.0 - 0.16 * smoothstep(0.010, 0.0, min(strip, 1.0 - strip)); var spot = 0.0; for (var i = 0; i < 4; i++) { let x = (f32(i) - 1.5) * half_.x * 0.5; let e = at - vec2f(x, half_.y); spot += exp(-e.x * e.x * 9.0 / (0.25 - e.y * 1.6)) * exp(e.y * 1.9) * (0.62 + 0.50 * band(0.12 + 0.2 * f32(i)) * u.look.y); } c = mix(c, face_ * (light * 0.95 + vec3f(1.0, 0.90, 0.72) * spot * 0.95 * (0.25 + 0.75 * night)), covered(box(at, half_, 0.0)));
+  }
+  for (var i = 0; i < 4; i++) { let x = (f32(i) - 1.5) * half_.x * 0.5; let e = at - vec2f(x, half_.y + 0.052); let arm = seg(e, vec2f(0.0, 0.0), vec2f(0.0, -0.040)) - 0.004; let head = box(rot(0.0) * e, vec2f(0.026, 0.010), 0.004); c = mix(c, steel * 1.6, covered(min(arm, head))); c += vec3f(1.0, 0.88, 0.66) * night * (0.5 + 0.5 * band(0.12 + 0.2 * f32(i))) * exp(-length(e + vec2f(0.0, 0.014)) * 42.0) * 0.8; }
+  let deck_ = box(at + vec2f(0.0, half_.y + 0.032), vec2f(half_.x + 0.03, 0.007), 0.001); let rail = max(abs(fract(p.x * 12.0) - 0.5) / 12.0 - 0.0016, abs(at.y + half_.y - 0.010) - 0.036); c = mix(c, steel * 1.3, covered(min(deck_, max(min(rail, abs(at.y + half_.y - 0.044) - 0.0022), abs(p.x) - half_.x - 0.03)))); return rained(c, vec2f(p.x, p.y));
+}
+// Une colonne qui tourne sur sa place, la rue derrière elle.
+fn column(p: vec2f) -> vec3f {
+  let f = px(); let r = 0.330; let night = 1.0 - day(); let light = ambient() * 1.1 + sunlight() * 0.55; let ground = -0.415; var c = heaven(vec2f(p.x * 0.9, p.y + 0.24), ratio() * 0.5, u.time * 0.02);
+  let sk = p.x * 5.0; let i0 = floor(sk); let h0 = hash2(vec2f(i0, 23.0)); let tall = -0.06 + 0.36 * h0.x; let base = 0.0 - p.y; if (p.y < tall) { let g = vec2f(fract(sk) * 4.0, p.y * 21.0); let w = hash2(floor(g) + i0 * 7.0); let win = smoothstep(0.34, 0.24, abs(fract(g.x) - 0.5)) * smoothstep(0.38, 0.26, abs(fract(g.y) - 0.5)); c = mix(mix(vec3f(0.46, 0.41, 0.36), hue(h0.y), 0.05) * light, air(0.4, 0.5) * 0.6 * day() + mix(vec3f(1.0, 0.74, 0.40), tint(w.y), 0.35) * step(0.45, w.x) * (0.12 + 0.9 * band(w.y)) * (0.15 + 0.85 * night), win * 0.8) * 0.80; c = mix(c, air(0.08, 0.5), 0.32); }
+  if (p.y < ground + 0.09) { let y = ground + 0.09 - p.y; let z = 0.10 / (y + 0.03); let g = vec2f(p.x * z * 3.0, z * 6.0); let cob = abs(fract(vec2f(g.x * 2.0 + 0.5 * floor(g.y * 2.0), g.y * 2.0)) - 0.5); c = vec3f(0.20, 0.19, 0.20) * (0.82 + 0.25 * noise(g * 6.0)) * (1.0 - 0.35 * smoothstep(0.38, 0.48, max(cob.x, cob.y)) * smoothstep(0.0, 0.05, y)) * (light + vec3f(1.0, 0.76, 0.46) * night * 0.75 * exp(-p.x * p.x * 2.4)); c += tint(0.5 + p.x) * night * exp(-abs(p.x) * 2.0) * 0.10 * (0.4 + u.energy) * (0.3 + u.land.w); }
+  // Lumières de la rue, floues.
+  for (var i = 0; i < 9; i++) { let h = hash2(vec2f(f32(i), 61.0)); let at = vec2f((h.x - 0.5) * ratio() * 1.05, -0.24 + 0.26 * h.y); let d = length(p - at) - 0.020 - 0.018 * h.y; c += mix(vec3f(1.0, 0.72, 0.36), hue(h.y), 0.45) * (smoothstep(0.004, -0.004, d) * 0.22) * night * (0.35 + 1.1 * band(h.x)); }
+  let x = p.x / r; let foot = max(abs(p.x) - r * 1.07, max(p.y - ground - 0.035, ground - 0.035 - p.y)); let shade_ = smoothstep(0.55, 0.0, length((p - vec2f(0.10, ground - 0.028)) * vec2f(1.0, 7.0))); if (p.y < ground + 0.02) { c *= 1.0 - 0.6 * shade_; }
+  let body = max(abs(p.x) - r, max(p.y - 0.330, ground - p.y)); if (body < f) {
+    let xx = clamp(x, -0.9999, 0.9999); let an = asin(xx) + u.time * 0.16 + 0.10 * sin(u.time * 0.31); let z = sqrt(1.0 - xx * xx); let arc = an * r; let pitch = TAU * r / 5.0; let k = floor(arc / pitch); let e = vec2f(arc - (k + 0.5) * pitch, p.y + 0.040); let id = k - 5.0 * floor(k / 5.0); let n = u.eye.x + id * 3.0 + 50.0; let age = n - 5.0 * floor(n / 5.0); let turn = floor(n / 5.0); let ff = f / max(z, 0.12); var s = Sheet(vec2f(0.0), vec2f(0.196, 0.292), 0.0, turn * 3.0 + id * 2.0, 0.0, 9.0, 0.0, 0.0, fract(id * 0.37 + turn * 0.21)); var old = s; old.id = (turn - 1.0) * 3.0 + id * 2.0; var g = mix(vec3f(0.12, 0.22, 0.18), vec3f(0.50, 0.46, 0.38), step(abs(e.y), 0.30)) * (0.85 + 0.2 * noise(vec2f(arc, p.y) * 30.0));
+    if (age < 0.5) { s.laid = clamp((since() - 0.15) / 0.75, 0.0, 1.0); if (s.laid >= 1.0) { s.laid = 1.0 + since(); } let lo = peek(e, old); g = mix(g, face_of(lo, old, ff), covered(lo.d)); } else if (age > 2.5) { s.lift = (age - 2.4) * 0.045 + 0.022 * u.up.x; } let l = peek(e, s); if (s.laid > 0.0) { g = mix(g * (1.0 - 0.35 * smoothstep(0.02, 0.0, l.d)), face_of(l, s, ff), covered(l.d)); }
+    let lamp = 0.5 + 0.5 * z; g *= (light * (0.40 + 0.75 * z) + vec3f(1.0, 0.84, 0.58) * night * (0.55 + 0.20 * u.beat) * exp((p.y - 0.33) * 1.1) * lamp * 1.15); g += vec3f(0.8, 0.9, 1.0) * 0.10 * pow(max(1.0 - abs(xx + 0.55) * 3.0, 0.0), 2.0) * (0.3 + 0.7 * day()); c = mix(c, g, covered(body));
+  }
+  // Corniche, dôme écaillé et socle.
+  let green = vec3f(0.075, 0.20, 0.155); let lit = (0.45 + 0.75 * sqrt(max(1.0 - x * x * 0.72, 0.0))) ; let cor = box(p - vec2f(0.0, 0.350), vec2f(r * 1.13, 0.024), 0.006); let yy = (p.y - 0.374) / 0.150; let dome = max(length(vec2f(p.x / (r * 1.02), yy)) - 1.0, -yy) * 0.15; let tip = min(seg(p, vec2f(0.0, 0.50), vec2f(0.0, 0.545)) - 0.006, length(p - vec2f(0.0, 0.52)) - 0.013); let scale_ = 0.86 + 0.20 * step(0.5, fract(asin(clamp(p.x / (r * sqrt(max(1.0 - yy * yy, 0.05))), -1.0, 1.0)) * 5.0)); let metal = light + vec3f(1.0, 0.82, 0.55) * night * 0.25;
+  c = mix(c, green * scale_ * lit * metal * 1.7, covered(dome)); c = mix(c, vec3f(0.78, 0.62, 0.26) * metal, covered(tip)); c = mix(c, green * 1.5 * lit * metal * (0.8 + 0.5 * step(0.350, p.y)), covered(cor)); let bead = length(vec2f(fract(x * 11.0) - 0.5, (p.y - 0.350) * 11.0 / r)) - 0.27; c = mix(c, vec3f(1.0, 0.86, 0.55) * (0.35 + 0.95 * step(0.5, fract(floor(x * 11.0) * 0.5 + u.subject.w * 0.5)) * (0.4 + 0.6 * u.beat)), ink(bead, 0.06) * step(abs(x), 1.08)); c = mix(c, green * 1.3 * lit * metal, covered(foot)); return rained(c, p);
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+  var p = centre(in.uv); p.y = -p.y; var c = vec3f(0.0);
+  switch variant() { case 1: { c = hoarding(p) * 1.35; } case 2: { c = column(p * 1.10 + vec2f(0.0, 0.035)) * 1.35; } default: { c = street(p); } }
+  return dither(film(c * 1.20) * vignette(in.uv, 0.30), in.uv);
+}

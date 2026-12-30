@@ -145,12 +145,12 @@ fn steps() -> Vec<Step> {
     };
     for (id, name) in [
         ("spectre", "2D : spectre"),
-        ("vumetres", "2D : vumètres"),
+        ("vinyle", "2D : vinyle"),
         ("alchimie", "2D : alchimie"),
         ("annees-80", "2D : années 80"),
         ("plateforme", "2D : plateforme"),
         ("buee", "2D : buée"),
-        ("peinture", "2D : peinture"),
+        ("plage", "2D : plage"),
     ] {
         add(name, show(id));
     }
@@ -256,6 +256,32 @@ fn effects(wanted: &str) -> Vec<Step> {
     all
 }
 
+/// Animations au choix, en qualité automatique : `M36_VUES=plage,train`. Chacune est relevée deux fois
+/// de suite : la mémoire prise par sa construction doit être rendue à la seconde.
+fn views(wanted: &str) -> Vec<Step> {
+    let mut all: Vec<Step> = steps().into_iter().take(1).collect();
+    let step = |name: String, setup: Setup| Step { name, setup, settle: 4.0, secs: 4.0, ..blank() };
+    all.push(step(
+        "Lecture, liste des albums".into(),
+        Box::new(|a, _| {
+            a.analysis.enabled.store(false, Ordering::Relaxed);
+            (a.loading.done, a.dialog) = (None, None);
+            play(a);
+        }),
+    ));
+    for id in wanted.split(',').map(|w| w.trim().to_string()).filter(|w| !w.is_empty()) {
+        all.push(step(
+            id.clone(),
+            Box::new(move |a, _| {
+                a.choose_visual(&id);
+                a.go(View::Visual);
+            }),
+        ));
+        all.push(step("  la même, ensuite".into(), Box::new(|_, _| {})));
+    }
+    all
+}
+
 fn blank() -> Step {
     Step { name: String::new(), setup: Box::new(|_, _| {}), settle: 0.0, secs: 0.0, ready: None, done: None }
 }
@@ -287,7 +313,11 @@ impl Measure {
             born,
             first: None,
             card,
-            steps: std::env::var("M36_EFFETS").map_or_else(|_| steps(), |w| effects(&w)),
+            steps: match (std::env::var("M36_EFFETS"), std::env::var("M36_VUES")) {
+                (Ok(w), _) => effects(&w),
+                (_, Ok(w)) => views(&w),
+                _ => steps(),
+            },
             at: 0,
             phase: Phase::New,
             since: Instant::now(),

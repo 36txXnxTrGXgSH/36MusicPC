@@ -3,6 +3,7 @@
 use super::decode::{self, OpenOptions};
 use super::mixer::{DECKS, DeckShared, MasterShared, Mixer};
 use super::output::{self, Output, OutputConfig};
+use super::scratch::Tape;
 use super::stream::{Chain, Tempo};
 use super::tap::Tap;
 use super::{Source, SourceInfo, dsp, flux};
@@ -44,14 +45,29 @@ pub struct PlayItem {
 
 #[derive(Debug, Clone)]
 pub enum Command {
-    Load { deck: usize, item: PlayItem, play: bool },
+    Load {
+        deck: usize,
+        item: PlayItem,
+        play: bool,
+    },
     SetNext(Option<PlayItem>),
     Play(usize),
     Pause(usize),
     Stop(usize),
-    Seek { deck: usize, secs: f64 },
-    SetTempo { deck: usize, tempo: Tempo },
-    SetLoop { deck: usize, range: Option<(f64, f64)> },
+    Seek {
+        deck: usize,
+        secs: f64,
+    },
+    SetTempo {
+        deck: usize,
+        tempo: Tempo,
+    },
+    SetLoop {
+        deck: usize,
+        range: Option<(f64, f64)>,
+    },
+    /// Met le disque de la platine 0 sous la main, ou l'en retire.
+    Scratch(bool),
     SetCrossfade(f64),
     SetOutput(OutputConfig),
     StartRecord(PathBuf),
@@ -147,6 +163,8 @@ impl EngineHandle {
             idle_since: Instant::now(),
             capture,
             sink: None,
+            tape: 0,
+            scratch: false,
         };
         let thread = std::thread::Builder::new().name("moteur-audio".into()).spawn(move || engine.run())?;
         Ok(Self { tx, events, decks, master, tap, timelines, thread: Some(thread) })
@@ -399,6 +417,9 @@ struct Engine {
     idle_since: Instant,
     capture: Option<Capture>,
     sink: Option<(Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<()>)>,
+    /// Fréquence de la bande prêtée au mélangeur, 0 sans bande.
+    tape: u32,
+    scratch: bool,
 }
 
 impl Engine {
@@ -421,6 +442,7 @@ impl Engine {
                 Err(RecvTimeoutError::Timeout) => {}
             }
             self.watch_output();
+            self.sort_tape();
             for i in 0..self.decks.len() {
                 self.fill(i);
             }
@@ -443,7 +465,9 @@ impl Engine {
     }
 
     fn any_playing(&self) -> bool {
-        self.decks.iter().any(|d| d.shared.playing.load(Ordering::Relaxed)) || self.master.blips.sounding()
+        self.decks.iter().any(|d| d.shared.playing.load(Ordering::Relaxed))
+            || self.master.blips.sounding()
+            || self.decks[0].shared.scratch.active()
     }
 
     fn open_media(&self, media: &Media) -> Result<Box<dyn Source>> {
@@ -485,6 +509,10 @@ impl Engine {
                 self.decks[deck].range = range.filter(|(a, b)| b - a > 0.05);
                 self.restart(deck, None);
             }
+            Command::Scratch(on) => {
+                self.scratch = on;
+                self.lend_tape(on);
+            }
             Command::SetCrossfade(secs) => self.crossfade = secs.clamp(0.0, 12.0),
             Command::SetOutput(cfg) => {
                 if cfg != self.config {
@@ -498,6 +526,56 @@ impl Engine {
             Command::StartRecord(path) => self.start_record(path),
             Command::StopRecord => self.stop_record(),
             _ => {}
+        }
+    }
+
+    /// Prête au mélangeur la bande du scratch, ou la reprend.
+    fn lend_tape(&mut self, on: bool) {
+        let s = self.decks[0].shared.clone();
+        let s = &s.scratch;
+        if on {
+            if self.tape == 0 {
+                self.tape = self.out_rate;
+                *s.slot.lock() = Some(Tape::new(self.out_rate));
+            }
+            s.on.store(true, Ordering::Release);
+            return;
+        }
+        s.release();
+        if !s.on.load(Ordering::Relaxed) {
+            return;
+        }
+        let file = self.decks[0].audible().is_some_and(|(i, _)| matches!(i.media, Media::File(_)));
+        if file && s.ready.load(Ordering::Acquire) && s.lag.swap(0, Ordering::Relaxed) > 0 {
+            // Le disque a du retard sur ce qui a été décodé : la lecture reprend là où il en est.
+            self.restart(0, None);
+        }
+        s.on.store(false, Ordering::Release);
+    }
+
+    /// Libère la bande rendue ; la remplace si la fréquence de sortie a changé.
+    fn sort_tape(&mut self) {
+        if self.tape == 0 {
+            return;
+        }
+        let shared = self.decks[0].shared.clone();
+        let s = &shared.scratch;
+        if s.on.load(Ordering::Relaxed) {
+            if self.tape != self.out_rate {
+                self.lend_tape(false);
+            } else {
+                return;
+            }
+        }
+        if s.ready.load(Ordering::Acquire) && self.output.is_none() && self.sink.is_none() {
+            self.mixer.lock().flush();
+        }
+        if !s.ready.load(Ordering::Acquire) {
+            *s.slot.lock() = None;
+            self.tape = 0;
+            if self.scratch {
+                self.lend_tape(true);
+            }
         }
     }
 
@@ -1105,6 +1183,40 @@ mod tests {
             let p = h.status(0).position;
             assert!((11.99..=12.52).contains(&p), "hors boucle : {p}");
         }
+    }
+
+    /// Le disque remonté à la main garde sa place quand la platine quitte l'écran.
+    #[test]
+    fn scratching_then_leaving_keeps_the_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = sine_wav(dir.path(), "a.wav", 48_000, 60.0, 400.0);
+        let (h, _) = engine(48_000);
+        let until = |what: &str, ok: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !ok() {
+                assert!(start.elapsed() < Duration::from_secs(5), "{what}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        h.send(Command::Load { deck: 0, item: item(1, &a), play: true });
+        h.send(Command::Scratch(true));
+        let s = &h.decks[0].scratch;
+        until("la bande n'arrive pas", &|| s.ready.load(Ordering::Acquire) && h.status(0).position > 6.0);
+        s.hold();
+        until("le disque ne s'arrête pas", &|| s.speed.get().abs() < 0.001);
+        let from = h.status(0).position;
+        s.turn(-4.0);
+        until("le disque ne remonte pas", &|| (h.status(0).position - from + 4.0).abs() < 0.01);
+        h.send(Command::Pause(0));
+        std::thread::sleep(Duration::from_millis(30));
+        h.send(Command::Scratch(false));
+        until("la bande n'est pas rendue", &|| !s.ready.load(Ordering::Acquire));
+        std::thread::sleep(Duration::from_millis(60));
+        let at = h.status(0).position;
+        assert!((at - from + 4.0).abs() < 0.05, "{at} au lieu de {}", from - 4.0);
+        until("la bande reste en mémoire", &|| s.slot.lock().is_none());
+        h.send(Command::Play(0));
+        until("la lecture ne reprend pas", &|| h.status(0).position > at + 0.5);
     }
 
     #[test]

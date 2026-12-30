@@ -35,6 +35,10 @@ pub fn choice(ui: &mut Ui, on: bool, text: &str, help: &str) -> bool {
 
 impl App {
     pub fn visual_menu(&mut self, r: &Response) {
+        // Pendant un scratch, le bouton droit coupe le son.
+        if self.turntable.holding() {
+            return;
+        }
         r.context_menu(|ui| {
             ui.set_min_width(230.0);
             self.menu_body(ui);

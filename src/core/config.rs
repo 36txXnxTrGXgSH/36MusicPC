@@ -236,6 +236,10 @@ pub struct UiConfig {
     pub view_info: bool,
     /// Les repères de boucle se posent sur les temps.
     pub loop_snap: bool,
+    /// Le disque du vinyle se tient à la main.
+    pub scratch: bool,
+    /// Ce que fait le fader pendant un scratch.
+    pub scratch_style: crate::audio::scratch::Style,
 }
 
 impl Default for UiConfig {
@@ -268,6 +272,8 @@ impl Default for UiConfig {
             layer_table: false,
             view_info: false,
             loop_snap: true,
+            scratch: true,
+            scratch_style: Default::default(),
         }
     }
 }

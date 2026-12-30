@@ -6,6 +6,7 @@ use crate::model::View;
 use crate::theme::Theme;
 use crate::widgets::{self, dim, section};
 use egui::{Color32, ComboBox, Rect, ScrollArea, Sense, Slider, Stroke, StrokeKind, Ui, vec2};
+use m36_core::audio::scratch::Style;
 use m36_core::config::{Mode, VisualColors, VisualLook};
 use m36_visuals::photo::pair;
 use m36_visuals::slideshow::{PARTICLES, SHELVES, STYLES, TRANSITIONS};
@@ -203,6 +204,20 @@ impl App {
             ui.add(Slider::new(&mut l.intensity, 0.3..=2.0).step_by(0.1).suffix(" ×").fixed_decimals(1));
             ui.end_row();
         });
+        if id == "vinyle" {
+            section(ui, t, "Scratch");
+            let u = &mut self.config.ui;
+            ui.checkbox(&mut u.scratch, "Tenir le disque à la main").on_hover_text(help::SCRATCH);
+            ui.add_enabled_ui(u.scratch, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Fader");
+                    for style in Style::ALL {
+                        let r = ui.selectable_value(&mut u.scratch_style, style, style.label());
+                        r.on_hover_text(help::fader(style));
+                    }
+                });
+            });
+        }
         self.pulse_section(ui, t);
         if id == "diaporama" {
             section(ui, t, "Diaporama");

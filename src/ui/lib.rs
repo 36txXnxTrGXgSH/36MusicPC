@@ -18,6 +18,7 @@ mod looks;
 pub mod measure;
 mod media;
 mod model;
+mod platine;
 mod pulse;
 mod settings;
 pub mod theme;

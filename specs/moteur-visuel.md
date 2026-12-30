@@ -380,3 +380,45 @@ RTX 3080, une image à pleine fréquence, en 1920 × 1080 puis 3440 × 1440 :
 Dans l'application, fenêtre de 1360 × 820, qualité « Automatique » : Plateforme 4,7 % de la carte, Peinture 7,1 %, Buée 7,7 %, Maison 3D 8,3 %. Mémoire : 139 à 202 Mo.
 
 Essais : 285 réussis, 6 épreuves longues, 8 essais sur la carte graphique, jeux vérifiés sur de vrais morceaux, 104 gestes joués dans l'application.
+
+## 16. Version 1.8.0 : lieux vivants, espace, objets, vinyle
+
+- **Sous le ciel** (`gazers.wgsl`) : caméra fixe, des amis changent de place et de posture. Soleil, lune, étoiles filantes, oiseaux, avions, montgolfières, orage : tout vient de `climate.rs` et des frappes du morceau.
+- **Train** (`train.wgsl`, `rail.wgsl`) : huit pays à la suite, de la campagne au désert ; chacun entre par la droite, sans coupure. Les chocs des rails suivent la grosse caisse, la fumée les coups.
+- **Plage** (`shore.wgsl`, `coast.wgsl`) : vue du dessus, caméra fixe. Une vague toutes les six secondes environ, plus haute avec les graves ; les crabes détalent sur les coups, le plancton s'allume la nuit.
+- **Hublot** (`orbit.wgsl`, `earth.wgsl`) et **Système solaire** (`planets.wgsl`) : la Terre avec ses nuages, ses villes la nuit et ses aurores ; les huit planètes, Pluton, la Lune, les grandes lunes de Jupiter et la ceinture d'astéroïdes. Chaque planète a sa bande du spectre.
+- **Vieux téléviseur** (`tube.wgsl`, `set.wgsl`) et **Affiches** (`posters.wgsl`, `wall.wgsl`) : marques, chaînes et réclames inventées ; le titre du morceau y est écrit avec `letters.wgsl`.
+- **Vinyle** (`vinyl.rs`, `deck.wgsl`) : table en bois sous une lampe au repos, salle de concert pendant le scratch. `Hand` porte l'état de la main jusqu'au shader ; le son est décrit dans `specs/audio.md`.
+
+RTX 3080, une image à pleine fréquence, en 1920 × 1080 puis 3440 × 1440 :
+
+| Variante | Calcul, ms | Part à 60 images/s |
+|---|---|---|
+| Vieux téléviseur : Salon | 0,39 / 0,77 | 4,6 % |
+| Vieux téléviseur : Mur de postes | 0,26 / 0,63 | 3,8 % |
+| Vieux téléviseur : Plein écran | 0,17 / 0,32 | 1,9 % |
+| Affiches : Mur de rue | 0,62 / 1,41 | 8,5 % |
+| Affiches : Grand panneau | 0,37 / 0,83 | 5,0 % |
+| Affiches : Colonne | 0,34 / 0,89 | 5,3 % |
+| Hublot : Hublot | 0,32 / 0,65 | 3,9 % |
+| Hublot : Coupole | 0,36 / 0,77 | 4,6 % |
+| Hublot : Grande baie | 0,48 / 1,27 | 7,6 % |
+| Système solaire : Vue d'ensemble | 0,74 / 1,31 | 7,9 % |
+| Système solaire : Voyage | 0,38 / 0,80 | 4,8 % |
+| Système solaire : Alignement | 0,39 / 0,98 | 5,9 % |
+| Sous le ciel : Colline | 0,57 / 1,26 | 7,6 % |
+| Sous le ciel : Toit en ville | 0,39 / 0,91 | 5,5 % |
+| Sous le ciel : Ponton | 0,48 / 1,14 | 6,8 % |
+| Train : À vapeur | 0,99 / 1,04 | 6,2 % |
+| Train : Rapide | 0,32 / 0,74 | 4,4 % |
+| Train : À la fenêtre | 0,30 / 0,80 | 4,8 % |
+| Plage : Grande plage | 0,67 / 1,39 | 8,3 % |
+| Plage : Île | 0,62 / 1,52 | 9,1 % |
+| Plage : Nuit lumineuse | 0,57 / 1,52 | 9,1 % |
+| Vinyle, au repos | 0,13 / 0,26 | 1,6 % |
+
+Vinyle pendant un scratch complet, en 3440 × 1440 : 0,82 à 1,05 ms, soit 6,3 % au plus. Plage sous la pluie : relevé isolé à 1,8 ms avant son allègement.
+
+Dans l'application, fenêtre de 1360 × 820, qualité « Automatique », carte presque au ralenti (10 à 35 % de sa fréquence) : Sous le ciel 3 à 8 %, Train 7 à 9 %, Plage 8 à 11 %, Vinyle 4 à 5 %. Ces trois paysages ont le même budget que les mondes 3D (`LANDSCAPES`, `engine/mod.rs`). Mémoire : 115 à 165 Mo, avec une pointe de 250 à 290 Mo pendant qu'une animation se construit.
+
+Essais : 299 réussis, 6 épreuves longues, 115 gestes joués dans l'application, dont 13 sur le vinyle (souris et tactile simulé).

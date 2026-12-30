@@ -169,8 +169,8 @@ pub fn frame<'a>(t: f64, s: &'a SoundFrame, options: &'a Options, look: Look, ti
         playing: true,
         position: t,
         duration: 200.0,
-        title: "Essai",
-        artist: "Personne",
+        title: "Minuit",
+        artist: "Nova Kestrel",
         album: "Rien",
         genre: "",
         year: Some(2026),
@@ -203,6 +203,25 @@ pub fn frame<'a>(t: f64, s: &'a SoundFrame, options: &'a Options, look: Look, ti
         tier: &TIERS[tier],
         backdrop: true,
         path: Path { id: 1, travel: t * 5.0 },
+        hand: hand(t),
+    }
+}
+
+/// Main sur le vinyle : `M36_MAIN` donne la vitesse et la chaleur du scratch.
+fn hand(t: f64) -> crate::Hand {
+    let text = std::env::var("M36_MAIN").unwrap_or_default();
+    let v: Vec<f32> = text.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+    let [speed, heat] = [0, 1].map(|i| v.get(i).copied().unwrap_or(1.0 - i as f32));
+    crate::Hand {
+        ready: true,
+        held: heat > 0.5,
+        turn: (t * f64::from(speed) / 1.8).fract() as f32,
+        speed,
+        slip: 0.0,
+        fader: 1.0,
+        heat,
+        flip: 0.12,
+        at: Some(egui::vec2(-0.55, 0.35)),
     }
 }
 
@@ -693,12 +712,16 @@ fn gpu_animations() {
     super::timing::measure(true);
     let mut visuals = crate::registry();
     let mut worst = 0.0f32;
-    for kind in [Kind::Mist, Kind::Paint, Kind::House] {
+    for kind in Kind::ALL.into_iter().filter(|k| gpu::staged(*k)) {
         let id = gpu::ShaderVisual::new(kind).info().id;
+        let wanted = |name: &str| only.split(',').any(|o| name.contains(o));
+        if !kind.variants().iter().any(|v| wanted(&format!("{id} {v}"))) {
+            continue;
+        }
         card.build(Key { kind, part: 0 });
         for (variant, name) in kind.variants().iter().enumerate() {
             let name = format!("{id} {name}");
-            if !only.split(',').any(|o| name.contains(o)) {
+            if !wanted(&name) {
                 continue;
             }
             let l = Layer { variant, ..Layer::new(id) };

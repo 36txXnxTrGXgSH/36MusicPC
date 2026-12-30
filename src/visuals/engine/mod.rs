@@ -26,6 +26,8 @@ const QUICK: f32 = 0.45;
 
 /// Une animation quittée depuis ce délai rend ce qu'elle garde en mémoire.
 const UNSEEN: Duration = Duration::from_secs(12);
+/// Paysages dessinés à plat, mais aussi fournis qu'un monde en relief.
+const LANDSCAPES: [&str; 3] = ["contemplation", "train", "plage"];
 
 /// Apparence d'une couche : variante et couleurs, palette, vitesse.
 pub type Looks<'a> = dyn Fn(&Layer) -> (Look, Palette, f32) + 'a;
@@ -85,9 +87,12 @@ impl Engine {
         }
     }
 
-    /// Vrai si l'image montre un monde ou un objet en relief.
+    /// Vrai si l'image montre un monde, un objet en relief ou un grand paysage : il lui faut plus de calcul.
     pub fn deep(&self) -> bool {
-        let is = |id: &str| self.visuals.iter().any(|v| v.info().id == id && v.info().family == Family::Deep);
+        let is = |id: &str| {
+            self.visuals.iter().any(|v| v.info().id == id && v.info().family == Family::Deep)
+                || LANDSCAPES.contains(&id)
+        };
         self.now.as_ref().is_some_and(|p| p.scene.active().any(|(_, l)| is(&l.animation)))
     }
 

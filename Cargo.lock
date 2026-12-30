@@ -2281,7 +2281,7 @@ dependencies = [
 
 [[package]]
 name = "m36-analyse"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bytemuck",
  "loom",
@@ -2293,7 +2293,7 @@ dependencies = [
 
 [[package]]
 name = "m36-core"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "ape-decoder",
  "cpal",
@@ -2329,7 +2329,7 @@ dependencies = [
 
 [[package]]
 name = "m36-ia"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "cpal",
  "crossbeam-channel",
@@ -2346,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "m36-jeux"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "m36-analyse",
  "serde",
@@ -2355,7 +2355,7 @@ dependencies = [
 
 [[package]]
 name = "m36-ui"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bytemuck",
  "crossbeam-channel",
@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "m36-visuals"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "musicpc36"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "criterion",
  "m36-analyse",

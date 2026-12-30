@@ -13,6 +13,7 @@ pub mod mf;
 pub mod midi;
 pub mod mixer;
 pub mod output;
+pub mod scratch;
 pub mod stream;
 pub mod stretch;
 pub mod tap;
