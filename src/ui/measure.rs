@@ -240,7 +240,7 @@ fn effects(wanted: &str) -> Vec<Step> {
         }),
     ));
     for (i, name) in m36_visuals::slideshow::STYLES.iter().enumerate().skip(1) {
-        if !list.is_empty() && !list.contains(&i) {
+        if name.is_empty() || (!list.is_empty() && !list.contains(&i)) {
             continue;
         }
         all.push(step(

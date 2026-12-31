@@ -117,6 +117,8 @@ pub enum VisualColors {
     /// Couleur tirée de la tonalité du morceau.
     Key,
     Custom,
+    /// Pour un mot posé sur une photo : le contraire de l'image à cet endroit.
+    Invert,
 }
 
 /// Finesse des animations.
@@ -229,6 +231,8 @@ pub struct TextConfig {
     pub every: u32,
     /// Derrière le sujet des photos.
     pub behind: bool,
+    /// Derrière la photo elle-même, qui rétrécit pour le laisser dépasser.
+    pub back: bool,
     pub size: f32,
     pub place: TextPlace,
     /// Rang dans la liste des polices ; vide : celle qui va à l'effet.
@@ -245,6 +249,7 @@ impl Default for TextConfig {
             always: true,
             every: 8,
             behind: true,
+            back: false,
             size: 1.0,
             place: TextPlace::Auto,
             font: None,

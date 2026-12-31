@@ -4,7 +4,7 @@ Lecteur et gestionnaire de musique pour Windows. Tout reste chez vous : pas de c
 
 ## Démarrer
 
-- **Installateur** : `36MusicPC-1.10.0.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
+- **Installateur** : `36MusicPC-1.11.0.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
 - **Version portable** : décompresser le zip et lancer `36musicpc.exe`. Données dans le dossier `donnees` voisin.
 - **Depuis les sources** : `demarrer.bat`.
 
@@ -79,9 +79,20 @@ Ouvrez « À l'écoute » en grand (F), puis faites un **clic droit sur l'image*
 | Lancer puis lâcher | le disque file, puis reprend sa vitesse normale |
 | Maj, clic droit ou second doigt | coupe le son, comme le curseur de la table de mixage |
 
-En haut de l'image, quatre coupures au choix : « Libre » (vous coupez vous-même), « Chirp », « Transform » et « Flare » (le lecteur coupe pour vous, comme un DJ). Pour ne plus scratcher par mégarde : « Variantes et couleurs » → « Scratch ».
+En haut de l'image, quatre boutons choisissent comment le son est coupé **pendant que vous tenez le disque**, comme le fait un DJ avec l'autre main. Sans la main sur le disque, ils ne changent rien.
+
+| Bouton | Ce qu'il fait |
+|---|---|
+| Libre | rien : c'est vous qui coupez le son |
+| Chirp | coupe à chaque changement de sens de la main ; le geste gazouille |
+| Transform | hache le son quatre fois par temps, au rythme du morceau |
+| Flare | coupe chaque geste en deux, d'un coup bref |
+
+Le petit curseur à leur droite est un témoin : à droite le son passe, à gauche il est coupé. Pour ne plus scratcher par mégarde : « Variantes et couleurs » → « Scratch ».
 
 **Lieux vivants** : « Sous le ciel » (caméra fixe, des amis regardent passer le jour, la nuit, les oiseaux, les avions et l'orage), « Train » (ville, campagne, montagne, océan), « Plage » (vue du dessus, avec crabes, tortues et dauphins). **Espace** : « Hublot » et « Système solaire ». **Objets** : « Vieux téléviseur » et « Affiches ». Chacun a trois variantes.
+
+**Dessin animé** : « Duel », « Fumée au ralenti », « Explosions », « Traînées ». **Lumières de scène** : « Fresque fluo », « Concert », « Grotte peinte », « Vitrail », « Aquarium » ; la musique allume le lieu, le silence l'éteint.
 
 **Effets en automatique** : dans « Variantes et couleurs », chaque effet a une case. Cochée, il fait partie de ceux qui se succèdent ; décochée, il ne vient que si vous cliquez sur son nom. Le tirage est au hasard, et une image ne revient jamais avec l'effet de son dernier passage.
 
@@ -105,13 +116,15 @@ En haut de l'image, quatre coupures au choix : « Libre » (vous coupez vous-mê
 | Ordre | l'un après l'autre, ou au hasard |
 | À chaque image | un mot par photo du diaporama ; un mot seul revient à toutes |
 | Au hasard, pas tout le temps | un mot surgit sur une basse, reste un moment, puis s'en va |
-| Derrière le personnage | le sujet de la photo cache une partie du mot |
+| Profondeur | devant la photo, derrière son personnage, ou derrière l'image : la photo se réduit et le mot en dépasse |
+| Couleurs | celles de l'effet, du thème, les vôtres, ou « Inversées de l'image » : le contraire de ce qui est dessous |
+| Police | dix-huit au choix, ou celle de l'effet |
 
 Les mots ne bougent que sur les basses. Vingt-huit effets, en six rayons : néons, lumière, en relief, jeu vidéo, BD et rue, matières. « Texte » existe aussi comme animation à part, avec un décor.
 
 **Consommation** : Réglages → Affichage → « Carte graphique au plus », 5 % par défaut, le double pour la 3D et les grands paysages. La qualité et la cadence s'ajustent pour s'en approcher. En plein écran sur un très grand écran, afficher l'image dépasse déjà ce chiffre. Quand la musique s'arrête ou que la fenêtre est cachée, les animations se figent et ne consomment plus rien. F3 montre la consommation en direct.
 
-**Diaporama** : Réglages → Affichage → « Choisir les images… ». Prenez une image, tout son dossier sera utilisé. Cinquante-trois effets, rangés en huit rayons dans « Variantes et couleurs » : image entière, manga et BD, contours, matières (buée, papier, peinture), découpée, décors, plusieurs images, jeux. « Automatique » en change à chaque image. Avec « Silhouette en spectre », le contour du sujet devient une barre de spectre. Le sujet est repéré sans IA ; s'il n'est pas net, un autre effet prend le relais.
+**Diaporama** : Réglages → Affichage → « Choisir les images… ». Prenez une image, tout son dossier sera utilisé. Soixante-cinq effets, rangés en dix rayons dans « Variantes et couleurs » : image entière, manga et BD, dessin animé, lumières, contours, matières (buée, papier, peinture), découpée, décors, plusieurs images, jeux. « Automatique » en change à chaque image. Avec « Silhouette en spectre », le contour du sujet devient une barre de spectre. Le sujet est repéré sans IA ; s'il n'est pas net, un autre effet prend le relais.
 
 Formats lus : JPEG, PNG, WebP, GIF, BMP, TIFF, TGA, ICO, QOI, PNM, DDS, HDR, EXR, Farbfeld et SVG. Les GIF, WebP et PNG animés bougent. HEIC, AVIF, JPEG XL et photos RAW si Windows sait les ouvrir.
 

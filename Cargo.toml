@@ -6,7 +6,7 @@ resolver = "3"
 members = [".", "src/analyse", "src/core", "src/visuals", "src/ia", "src/jeux", "src/ui"]
 
 [workspace.package]
-version = "1.10.0"
+version = "1.11.0"
 edition = "2024"
 rust-version = "1.99"
 license-file = "LICENSE"

@@ -1,5 +1,5 @@
-//! Mini lecteur : une petite fenêtre à part, avec la lecture et le volume. Elle vit sans la grande, qui
-//! peut être réduite, et ne se redessine que si quelque chose change.
+//! Mini lecteur : une petite fenêtre avec la lecture et le volume. Elle prend la place de la grande, qui
+//! disparaît tant qu'elle est là, et ne se redessine que si quelque chose change.
 
 use crate::app::App;
 use crate::fonts::icon;
@@ -24,7 +24,6 @@ pub fn id() -> ViewportId {
 /// Ce que l'auditeur a demandé depuis la petite fenêtre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
-    Close,
     /// Revenir à la grande fenêtre.
     Back,
 }
@@ -53,6 +52,8 @@ struct Shared {
 #[derive(Default)]
 pub struct Mini {
     pub open: bool,
+    /// La grande fenêtre a laissé la place.
+    away: bool,
     /// Place à l'ouverture : la fenêtre se déplace ensuite toute seule.
     start: Option<Pos2>,
     shared: Arc<Mutex<Shared>>,
@@ -66,6 +67,11 @@ impl Mini {
     pub fn shoot(&self, ctx: &Context, to: std::path::PathBuf) {
         lock(&self.shared).shot = Some(to);
         ctx.request_repaint_of(id());
+    }
+
+    /// Vrai si la grande fenêtre a laissé la place.
+    pub fn away(&self) -> bool {
+        self.open && self.away
     }
 
     pub fn pin(&self) -> Pin {
@@ -85,7 +91,17 @@ fn on_screen(at: Pos2, scale: f32) -> bool {
 impl App {
     pub fn toggle_mini(&mut self, ctx: &Context) {
         if self.mini.open {
-            self.mini.open = false;
+            self.leave_mini(ctx);
+            return;
+        }
+        // La grande fenêtre va disparaître : ni vidéo en cours, ni partie.
+        let busy = if self.vue.film.as_ref().is_some_and(|f| f.rolling()) {
+            Some("Arrêtez d'abord la vidéo : elle filme cette fenêtre")
+        } else {
+            self.arcade.playing().then_some("Terminez d'abord la partie")
+        };
+        if let Some(why) = busy {
+            self.info(why);
             return;
         }
         let kept = self.config.ui.mini_place.map(|p| pos2(p[0], p[1]));
@@ -97,7 +113,17 @@ impl App {
         *s = Shared::default();
         s.shown.pin = self.config.ui.mini_pin;
         drop(s);
-        self.mini.open = true;
+        (self.mini.open, self.mini.away) = (true, false);
+    }
+
+    /// Ferme la petite fenêtre et rend la grande, telle qu'elle était.
+    pub fn leave_mini(&mut self, ctx: &Context) {
+        self.mini.open = false;
+        if std::mem::take(&mut self.mini.away) {
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(true));
+        }
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Focus);
     }
 
     /// Montre la petite fenêtre et suit ce qui s'y passe.
@@ -130,12 +156,13 @@ impl App {
         self.config.ui.mini_pin = pin;
         self.config.ui.mini_place = place.map(|p| [p.x.round(), p.y.round()]).or(self.config.ui.mini_place);
         if asked.is_some() {
-            self.mini.open = false;
-            if asked == Some(Asked::Back) {
-                ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-                ctx.send_viewport_cmd(ViewportCommand::Focus);
-            }
+            self.leave_mini(ctx);
             return;
+        }
+        // La petite fenêtre est à l'écran : la grande s'efface, barre des tâches comprise.
+        if place.is_some() && !self.mini.away {
+            self.mini.away = true;
+            ctx.send_viewport_cmd_to(ViewportId::ROOT, ViewportCommand::Visible(false));
         }
         let level = if pin == Pin::Free { WindowLevel::Normal } else { WindowLevel::AlwaysOnTop };
         let mut window = ViewportBuilder::default()
@@ -164,8 +191,10 @@ fn draw(ui: &mut Ui, shared: &Mutex<Shared>, player: &Player) {
     let ctx = ui.ctx().clone();
     let rect = ui.max_rect();
     widgets::bar_background(ui, &t, rect);
-    // Le fond déplace la fenêtre, sauf quand l'épingle la bloque.
-    let ground = ui.interact(rect, ui.scope_id().with("fond"), Sense::drag());
+    // Le fond déplace la fenêtre, sauf quand l'épingle la bloque. Le déplacement attend un vrai geste :
+    // Windows rend ensuite le bouton au même endroit de la fenêtre, et un appui aussitôt suivi d'un
+    // déplacement passait pour un clic sur la pochette, qui ferme le mini lecteur.
+    let ground = ui.interact(rect, ui.scope_id().with("fond"), Sense::click_and_drag());
     if ground.drag_started() && s.shown.pin != Pin::Locked {
         ctx.send_viewport_cmd(ViewportCommand::StartDrag);
     }
@@ -208,8 +237,8 @@ fn draw(ui: &mut Ui, shared: &Mutex<Shared>, player: &Player) {
     if icon_button(ui, &t, glyph, 13.0, s.shown.pin != Pin::Free, help).clicked() {
         s.shown.pin = s.shown.pin.next();
     }
-    if icon_button(ui, &t, icon::CLOSE, 10.0, false, "Fermer le mini lecteur").clicked() {
-        s.asked = Some(Asked::Close);
+    if icon_button(ui, &t, icon::CLOSE, 10.0, false, "Quitter le mini lecteur").clicked() {
+        s.asked = Some(Asked::Back);
     }
     if ui.input(|i| i.key_pressed(Key::Space)) && ctx.memory(|m| m.focused().is_none()) {
         player.execute(Command::Toggle);
@@ -222,7 +251,7 @@ fn draw(ui: &mut Ui, shared: &Mutex<Shared>, player: &Player) {
     let (at, closed) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().close_requested()));
     s.place = at.map(|r| r.min).or(s.place);
     if closed {
-        s.asked = Some(Asked::Close);
+        s.asked = Some(Asked::Back);
     }
     // Une demande est suivie par la grande fenêtre, même réduite.
     if s.asked.is_some() || ground.drag_stopped() || ctx.input(|i| i.pointer.any_released()) {
@@ -259,4 +288,99 @@ pub fn volume(ui: &mut Ui, t: &Theme, width: f32, (volume, mute): (f32, bool), p
 /// Place d'un élément dans une barre d'une ligne.
 pub fn centered(at: f32, rect: Rect, size: Vec2) -> Rect {
     Rect::from_min_size(pos2(at, rect.center().y - size.y / 2.0), size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+
+    /// La petite fenêtre, sans écran : elle reçoit des gestes et rend ce qu'elle a demandé.
+    struct Bench {
+        ctx: Context,
+        shared: Mutex<Shared>,
+        player: Arc<Player>,
+        time: f64,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let library =
+                m36_core::library::Library::open(m36_core::paths::AppPaths::at(dir.path()).unwrap()).unwrap();
+            let sink = Arc::new(parking_lot::Mutex::new(Vec::new()));
+            let audio = m36_core::config::AudioConfig::default();
+            let player = Player::start_with(Arc::new(library), &audio, Some((48_000, sink))).unwrap();
+            let ctx = Context::default();
+            crate::fonts::install(&ctx, false);
+            let mut shared = Shared::default();
+            shared.shown.theme = Some(crate::theme::builtin().remove(0));
+            let mut b = Self { ctx, shared: Mutex::new(shared), player, time: 0.0, _dir: dir };
+            for _ in 0..3 {
+                b.step(vec![]);
+            }
+            b
+        }
+
+        /// Une image avec ces gestes ; vrai si la fenêtre a demandé à suivre la souris.
+        fn step(&mut self, events: Vec<Event>) -> bool {
+            self.time += 0.02;
+            let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, SIZE));
+            let raw = RawInput { screen_rect, time: Some(self.time), events, ..Default::default() };
+            let mut out = self.ctx.run_ui(raw, |ui| draw(ui, &self.shared, &self.player));
+            out.textures_delta.clear();
+            out.viewport_output.values().any(|v| v.commands.contains(&ViewportCommand::StartDrag))
+        }
+
+        fn button(pos: Pos2, pressed: bool) -> Event {
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+        }
+    }
+
+    /// Saisi n'importe où, le mini lecteur se déplace et reste ouvert. Windows ramène le pointeur au même
+    /// point de la fenêtre : c'est ce qui passait pour un clic.
+    #[test]
+    fn dragging_never_closes_it() {
+        for x in [28.0, 92.0, 119.0, 263.0, 296.0] {
+            let mut b = Bench::new();
+            let at = pos2(x, 6.0 + 24.0);
+            b.step(vec![Event::PointerMoved(at)]);
+            assert!(!b.step(vec![Bench::button(at, true)]), "rien ne bouge avant un vrai geste, x {x}");
+            let mut follows = b.step(vec![Event::PointerMoved(at + vec2(5.0, 2.0))]);
+            follows |= b.step(vec![Event::PointerMoved(at + vec2(11.0, 4.0))]);
+            // Pendant le déplacement, la fenêtre suit : vu d'elle, le pointeur ne bouge plus.
+            follows |= b.step(vec![Event::PointerMoved(at)]);
+            b.step(vec![Bench::button(at, false)]);
+            b.step(vec![]);
+            let s = lock(&b.shared);
+            assert!(s.asked.is_none(), "le déplacement a fermé le mini lecteur, x {x}");
+            assert_eq!(s.shown.pin, Pin::Free);
+            assert!(follows, "la fenêtre n'a pas suivi la souris, x {x}");
+        }
+    }
+
+    #[test]
+    fn a_click_on_the_cover_or_the_cross_goes_back() {
+        for x in [28.0, 296.0] {
+            let mut b = Bench::new();
+            let at = pos2(x, 30.0);
+            b.step(vec![Event::PointerMoved(at)]);
+            b.step(vec![Bench::button(at, true)]);
+            b.step(vec![Bench::button(at, false)]);
+            b.step(vec![]);
+            assert_eq!(lock(&b.shared).asked, Some(Asked::Back), "x {x}");
+        }
+    }
+
+    #[test]
+    fn a_locked_one_stays_where_it_is() {
+        let mut b = Bench::new();
+        lock(&b.shared).shown.pin = Pin::Locked;
+        let at = pos2(28.0, 30.0);
+        b.step(vec![Event::PointerMoved(at)]);
+        b.step(vec![Bench::button(at, true)]);
+        let moved = (1..8).any(|i| b.step(vec![Event::PointerMoved(at + vec2(i as f32 * 5.0, 0.0))]));
+        assert!(!moved);
+    }
 }

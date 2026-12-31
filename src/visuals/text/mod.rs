@@ -14,7 +14,7 @@ use egui::Color32;
 pub use glyphs::FONTS;
 use glyphs::{EXTRAS, MOST, Rows, Sheet};
 use m36_core::config::{TextConfig, TextPlace};
-pub(crate) use press::{ON_PHOTO, ON_SCREEN, Press, Use, pixels};
+pub(crate) use press::{ON_PHOTO, ON_SCREEN, Press, SCREENS, Under, Use, pixels};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
@@ -36,35 +36,43 @@ const fn effect(name: &'static str, font: usize, reach: f32) -> Effect {
 /// Tout l'écran.
 const ALL: f32 = 1000.0;
 
+/// Polices de `glyphs::FONTS` choisies pour les effets.
+const NARROW: usize = 10;
+const TUBE: usize = 11;
+const ROUND: usize = 12;
+const SLANTED: usize = 14;
+const NEWS: usize = 15;
+const CARVED: usize = 16;
+
 /// Dans l'ordre des shaders (`gpu::lettering`).
 pub(crate) const EFFECTS: [Effect; 28] = [
-    effect("Néon grésillant", 2, 1.1),
-    effect("Néon arc-en-ciel", 2, 1.1),
-    effect("Rideaux d'aurore", 0, 2.4),
-    Effect { line: true, ..effect("Anneaux", 0, ALL) },
-    effect("Flash de néon", 0, 1.3),
+    effect("Néon grésillant", TUBE, 1.1),
+    effect("Néon arc-en-ciel", ROUND, 1.1),
+    effect("Rideaux d'aurore", CARVED, 2.4),
+    Effect { line: true, ..effect("Anneaux", NEWS, ALL) },
+    effect("Flash de néon", NARROW, 1.3),
     Effect { fill: 0.92, ..effect("Double contour", 5, 1.5) },
-    effect("Épines", 6, 0.9),
+    effect("Épines", CARVED, 0.9),
     Effect { fill: 0.80, ..effect("Enseigne de bar", glyphs::MIXED, 1.2) },
     effect("Relief 3D", 0, 0.9),
-    effect("Chrome années 80", 0, 0.9),
-    Effect { line: true, ..effect("Ronde de lettres", 0, 1.0) },
-    effect("Générique de l'espace", 1, ALL),
-    Effect { scramble: true, ..effect("Tableau à volets", 8, 0.5) },
+    effect("Chrome années 80", SLANTED, 0.9),
+    Effect { line: true, ..effect("Ronde de lettres", ROUND, 1.0) },
+    effect("Générique de l'espace", NEWS, ALL),
+    Effect { scramble: true, ..effect("Tableau à volets", 2, 0.5) },
     effect("Hologramme", 2, 1.2),
     effect("Pixels", 0, 0.5),
     Effect { fill: 0.84, ..effect("Jeu de combat", 1, ALL) },
     effect("Blocs à construire", 0, 0.7),
-    Effect { fill: 0.90, ..effect("Terminal", 8, 0.8) },
+    Effect { fill: 0.82, ..effect("Terminal", 8, 0.8) },
     Effect { scramble: true, ..effect("Décodage", 8, 0.7) },
-    Effect { fill: 0.76, ..effect("Onomatopée", 3, 1.3) },
+    Effect { fill: 0.76, ..effect("Onomatopée", SLANTED, 1.3) },
     effect("Graffiti", 6, 1.0),
-    effect("Affiche en mouvement", 1, ALL),
-    effect("Feu", 0, 1.5),
-    effect("Liquide", 0, 0.5),
+    effect("Affiche en mouvement", NARROW, ALL),
+    effect("Feu", 1, 1.5),
+    effect("Liquide", ROUND, 0.5),
     effect("Éclats", 0, 1.2),
-    effect("Tranches", 1, 0.8),
-    effect("Glitch", 0, 0.9),
+    effect("Tranches", NARROW, 0.8),
+    effect("Glitch", NEWS, 0.9),
     effect("Projecteurs", 1, ALL),
 ];
 
@@ -101,6 +109,8 @@ pub struct Settings {
     pub among: Among,
     /// Couleurs choisies pour le texte ; sinon, celles de l'animation dessous.
     pub colors: Option<[Color32; 2]>,
+    /// Dans une photo, le contraire de ses couleurs.
+    pub invert: bool,
 }
 
 /// Données d'un mot, dans l'ordre de `Words` dans `shaders/text/base.wgsl`.
@@ -115,8 +125,10 @@ pub(crate) struct Table {
     pub life: [f32; 4],
     /// Basses : nombre, secondes depuis la dernière, sa force, niveau.
     pub low: [f32; 4],
-    /// Usage (`Use`), masque du sujet, force, basses reçues par ce mot.
+    /// Usage (`Use`), masque du sujet plus deux si les couleurs s'inversent, force, basses reçues.
     pub mode: [f32; 4],
+    /// Photo posée devant le mot : coin et taille, en parts de l'écran.
+    pub card: [f32; 4],
     pub rows: Rows,
     pub glyphs: [[[f32; 4]; 2]; MOST + EXTRAS],
 }
@@ -134,6 +146,8 @@ pub(crate) struct Lettering {
     pub at: [f32; 2],
     pub room: [f32; 2],
     pub scale: f32,
+    /// Photo posée devant le mot, s'il passe derrière l'image.
+    pub card: Option<[f32; 4]>,
 }
 
 /// Un mot affiché.
@@ -183,6 +197,10 @@ pub(crate) struct Words {
     deal: Deal,
     time: f64,
     spot: Option<(u64, u64, [f32; 2], bool, bool)>,
+    /// Photo réduite devant le mot : milieu et taille, puis leur vitesse.
+    card: Option<[[f32; 4]; 2]>,
+    /// Dernier mot passé derrière elle : son décor reste en place entre deux mots.
+    behind: Option<Lettering>,
 }
 
 /// Mots séparés par des virgules, des points-virgules ou des retours à la ligne.
@@ -198,6 +216,13 @@ fn short(title: &str) -> &str {
 
 /// Largeur et hauteur que peut prendre un mot, en parts de l'écran.
 const ROOM: [f32; 2] = [0.84, 0.44];
+
+/// La même, derrière une photo : le mot est plus grand, sa lueur garde de la place au bord.
+const BEHIND: [f32; 2] = [0.90, 0.40];
+/// Hauteur d'une photo posée devant un mot, en parts de l'écran.
+const CARD: f32 = 0.66;
+/// Photo plein écran : milieu et taille.
+const FULL: [f32; 4] = [0.5, 0.5, 1.0, 1.0];
 
 /// Secondes que met un mot à s'effacer.
 const LEAVE: f32 = 0.45;
@@ -435,6 +460,7 @@ impl Words {
                 life: [n.age.min(600.0), n.seed, (n.number % 1024) as f32, n.sheet.lines as f32],
                 low: [(k.low_count % 1024) as f32, k.low_since.min(60.0), k.low_force, level],
                 mode: [usage as u8 as f32, 0.0, s.force, (n.beats % 1024) as f32],
+                card: [0.0; 4],
                 rows: n.sheet.rows,
                 glyphs,
             },
@@ -443,11 +469,13 @@ impl Words {
             at: [0.5, 0.5],
             room: ROOM,
             scale: s.text.size,
+            card: None,
         })
     }
 
     /// Place le mot à l'écran.
     pub fn on_screen(&self, l: &mut Lettering, s: &Settings) {
+        l.table.mode[1] = if s.invert { 2.0 } else { 0.0 };
         let wander = if s.text.always { 0.0 } else { l.table.life[1] };
         l.at[1] = match s.text.place {
             TextPlace::Top => 0.24,
@@ -471,7 +499,90 @@ impl Words {
         let (at, behind) = known.map_or_else(|| spot(l, s, photo, seen), |k| (k.2, k.3));
         self.spot = Some((key.0, key.1, at, behind, s.text.behind));
         l.at = at;
-        l.table.mode[1] = f32::from(behind);
+        l.table.mode[1] = f32::from(behind) + if s.invert { 2.0 } else { 0.0 };
+    }
+
+    /// Glisse le mot derrière la photo, qui rétrécit pour le laisser dépasser. Entre deux mots, `l` est
+    /// vide et la photo garde sa place. Rend ce qu'il faut dessiner sous elle.
+    pub fn behind_photo(
+        &mut self,
+        l: Option<Lettering>,
+        s: &Settings,
+        photo: &Photo,
+        ratio: f32,
+        dt: f32,
+    ) -> Option<Lettering> {
+        let mut l = l.or_else(|| self.last_behind())?;
+        l.room = BEHIND;
+        let em = l.em(ratio);
+        let (wide, tall) = (l.table.size[2] * em / ratio, l.table.size[3] * em);
+        let aspect = photo.aspect().clamp(0.62, ratio * 0.98) / ratio;
+        // La photo entière, aussi haute que possible sans toucher les bords.
+        let mut high = CARD.min(0.86 / aspect);
+        // Le mot dépasse d'un peu plus des deux tiers ; l'ensemble est centré.
+        let out = 0.70 * tall;
+        let sides = (0.55 * wide / aspect).min(high);
+        let above = match s.text.place {
+            TextPlace::Top => 1.0,
+            TextPlace::Bottom => -1.0,
+            // De chaque côté : la photo laisse voir le début et la fin du mot, s'il est assez long.
+            TextPlace::Middle if sides > 0.36 => 0.0,
+            TextPlace::Auto if sides > 0.44 && l.table.life[1] > 0.66 => 0.0,
+            TextPlace::Auto if l.table.life[1] < 0.30 => -1.0,
+            _ => 1.0,
+        };
+        if above == 0.0 {
+            high = sides;
+        }
+        let margin = ((1.0 - high - out) * 0.5).max(0.03);
+        let middle = 0.5 + above * (0.5 - margin - high * 0.5);
+        let card = self.frame([0.5, middle, high * aspect, high], dt);
+        // Le mot monte de derrière la photo, dépasse un peu, puis se pose ; il y redescend en partant.
+        let x = ((l.table.life[0] - 0.08) / 0.62).clamp(0.0, 1.0) - 1.0;
+        let hide = -(2.3 * x.powi(3) + 1.3 * x * x) + (1.0 - l.table.place[3]).powi(2);
+        let rest = 0.5 - above * (0.5 - margin - tall * 0.5);
+        let moved = card[1] + card[3] * 0.5 - middle;
+        l.at = [0.5, rest + above * hide * (out + 0.02) + moved];
+        Some(self.hide(l, card))
+    }
+
+    /// La photo reprend tout l'écran, sans à-coup. Rend de quoi la dessiner tant qu'elle grandit.
+    pub fn unframe(&mut self, dt: f32) -> Option<Lettering> {
+        let l = self.last_behind()?;
+        let card = self.frame(FULL, dt);
+        if card[2] > 0.997 && card[3] > 0.997 {
+            (self.card, self.behind) = (None, None);
+            return None;
+        }
+        Some(self.hide(l, card))
+    }
+
+    /// Le dernier mot passé derrière la photo, effacé.
+    pub fn last_behind(&self) -> Option<Lettering> {
+        let mut l = self.behind.clone()?;
+        l.table.place[3] = 0.0;
+        Some(l)
+    }
+
+    fn hide(&mut self, mut l: Lettering, card: [f32; 4]) -> Lettering {
+        l.table.mode[0] = Use::Back as u8 as f32;
+        l.card = Some(card);
+        self.behind = Some(l.clone());
+        l
+    }
+
+    /// Rapproche la photo de sa place `aim`, milieu et taille, comme au bout d'un ressort amorti. Rend
+    /// son coin et sa taille.
+    fn frame(&mut self, aim: [f32; 4], dt: f32) -> [f32; 4] {
+        const PULL: f32 = 5.5;
+        let [mut at, mut speed] = self.card.unwrap_or([FULL, [0.0; 4]]);
+        let dt = dt.clamp(0.0, 0.05);
+        for i in 0..4 {
+            speed[i] += (PULL * PULL * (aim[i] - at[i]) - 2.0 * PULL * speed[i]) * dt;
+            at[i] += speed[i] * dt;
+        }
+        self.card = Some([at, speed]);
+        [at[0] - at[2] * 0.5, at[1] - at[3] * 0.5, at[2], at[3]]
     }
 }
 
@@ -545,6 +656,7 @@ impl Lettering {
         let (mut t, at, em) = (self.table, self.at, self.em(ratio));
         let [_, _, width, height] = t.size;
         (t.place[0], t.place[1], t.place[2]) = (at[0], at[1], em);
+        t.card = self.card.unwrap_or_default();
         let reach = EFFECTS[self.effect].reach;
         let half = [(width * 0.5 * 1.15 + reach) * em / ratio, (height * 0.5 * 1.15 + reach) * em];
         let area = std::array::from_fn(|i| {
@@ -586,7 +698,7 @@ impl Visualizer for TextVisual {
         (s.style, s.force, s.speed) = (f.look.variant, f.look.intensity, 1.0);
         s.among = f.look.among;
         // Seule à l'écran, l'animation n'attend pas : ses mots sont toujours là.
-        (s.colors, s.text.always) = (None, true);
+        (s.colors, s.text.always, s.invert) = (None, true, false);
         let words = self.words.step(&s, f, None, Use::Scene);
         let effect =
             words.as_ref().map_or_else(|| self.words.next.as_ref().map_or(0, |n| n.effect), |l| l.effect);
@@ -703,11 +815,62 @@ mod tests {
         let mut all: Vec<usize> = SHELVES.iter().flat_map(|s| s.1).copied().collect();
         all.sort_unstable();
         assert_eq!(all, (1..STYLES.len()).collect::<Vec<_>>());
-        assert!(EFFECTS.iter().all(|e| e.font <= glyphs::MIXED && e.reach > 0.0));
+        assert!(EFFECTS.iter().all(|e| e.font < FONTS.len() && e.reach > 0.0));
         // « Automatique » ne reprend jamais deux fois de suite le même effet.
         let mut s = settings("un,deux");
         s.style = 0;
         assert!(live(&s, 20.0, None, Use::Over).iter().flatten().count() > 0);
+    }
+
+    #[test]
+    fn a_word_shows_from_behind_a_smaller_photo() {
+        let photo = crate::photo::tests::standing();
+        for (text, ratio) in [("OK", 1.6), ("MINUIT", 1.78), ("LES HEURES CLAIRES", 2.39)] {
+            for place in [TextPlace::Auto, TextPlace::Top, TextPlace::Middle, TextPlace::Bottom] {
+                for luck in [0.1, 0.5, 0.9] {
+                    let mut s = settings(text);
+                    s.text.place = place;
+                    let sheet = Arc::new(glyphs::build(text, 0, 3, false).unwrap());
+                    let mut l = Lettering {
+                        effect: 8,
+                        table: Table {
+                            size: [text.len() as f32, 0.0, sheet.width, sheet.height],
+                            ..Zeroable::zeroed()
+                        },
+                        sheet,
+                        time: 0.0,
+                        colors: None,
+                        at: [0.5; 2],
+                        room: ROOM,
+                        scale: 1.0,
+                        card: None,
+                    };
+                    (l.table.life, l.table.place[3]) = ([5.0, luck, 1.0, 1.0], 1.0);
+                    let mut words = Words::default();
+                    let first = words.behind_photo(Some(l.clone()), &s, &photo, ratio, 0.016).unwrap();
+                    let start = first.card.unwrap();
+                    assert!(start[2] > 0.9, "la photo part du plein écran : {start:?}");
+                    let end = (0..200)
+                        .fold(None, |_, _| words.behind_photo(Some(l.clone()), &s, &photo, ratio, 0.016));
+                    let end = end.unwrap();
+                    let [x, y, w, h] = end.card.unwrap();
+                    assert!(x > 0.0 && y > 0.0 && x + w < 1.0 && y + h < 1.0, "photo hors de l'écran");
+                    assert!((0.34..0.70).contains(&h), "{h}");
+                    // Part du mot que la photo ne cache pas.
+                    let em = end.em(ratio);
+                    let (wide, tall) = (end.table.size[2] * em / ratio, end.table.size[3] * em);
+                    let across = (w / wide).min(1.0);
+                    let (top, bottom) = (end.at[1] - tall * 0.5, end.at[1] + tall * 0.5);
+                    assert!(top > 0.0 && bottom < 1.0, "mot hors de l'écran : {top:.2} à {bottom:.2}");
+                    let down = bottom.min(y + h) - top.max(y);
+                    let seen = 1.0 - across * (down / tall).clamp(0.0, 1.0);
+                    assert!(seen > 0.30, "{text} {place:?} {luck} : {seen:.2} visible");
+                    // Sans mot, elle reprend tout l'écran puis se rend.
+                    let steps = (0..400).take_while(|_| words.unframe(0.016).is_some()).count();
+                    assert!((10..300).contains(&steps), "{steps}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -719,6 +882,7 @@ mod tests {
         let mut words = Words::default();
         let mut l = Lettering {
             effect: 0,
+            card: None,
             table: Table { size: [6.0, 0.0, sheet.width, sheet.height], ..Zeroable::zeroed() },
             sheet,
             time: 0.0,

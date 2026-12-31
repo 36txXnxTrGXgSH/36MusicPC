@@ -1,0 +1,20 @@
+// « Rideau de scène » : noir dans la salle, la rampe s'allume, le lourd rideau s'ouvre et l'image paraît sous
+// les projecteurs. Il se referme avant la suivante.
+fn effect(v: View) -> vec3f {
+  let f = v.force; let p = vec2f(v.uv0.x - 0.5, 0.5 - v.uv0.y) * vec2f(ratio(), 1.0); let wide = ratio() * 0.5; let t = u.look.z; let own = u.look.w < 1.0 && u.drift.w > 5.5; let leave = select(0.0, slip(0.955, 1.0, u.ahead.w), u.ahead.w > 0.001);
+  // Ouverture en deux élans : il hésite, puis file ; une basse le fait respirer.
+  let go_ = 0.14 * slip(0.35, 0.9, t) + 0.86 * slip(1.0, 2.9, t); let open = clamp(go_ * (1.0 - leave), 0.0, 1.0); let gap = open * (wide - 0.135) + 0.004 * u.bass; let c = scene_(v); let level = u.level1.x;
+  let foot = slip(0.0, 0.6, t); let on_ = slip(0.7, 1.6, t) * (1.0 - 0.6 * leave);
+  // La scène : l'image, éclairée d'en haut par deux faisceaux qui suivent les mesures.
+  let sway = 0.22 * sin(u.time * 0.6); let a = vec2f(-0.30 * wide + sway, -0.08); let b = vec2f(0.30 * wide - sway, -0.08); let la = vec2f(-wide * 0.62, 0.62); let lb = vec2f(wide * 0.62, 0.62); let ba = beam(p, la, a, 0.02, 0.30); let bb = beam(p, lb, b, 0.02, 0.30); let warm = vec3f(1.0, 0.88, 0.70); let soft_ = spot(length((p - a) * vec2f(0.75, 1.0)) - 0.40, 0.22).x + spot(length((p - b) * vec2f(0.75, 1.0)) - 0.40, 0.22).x;
+  var o = lit(c, (warm * (0.30 + 0.52 * soft_) * (1.0 + 0.22 * u.beat * f) + vec3f(0.24)) * on_) + mix(warm, tint(0.8), 0.45) * (ba * 0.10 + bb * 0.10) * (0.6 + 0.8 * level) * on_ * (0.8 + 0.4 * noise(p * 4.0 - u.time * 0.1));
+  // Le rideau : des plis lourds, resserrés quand il est ouvert, qui balancent.
+  let edge = gap + 0.022 * sin(p.y * 5.0 + u.time * 1.1) * (0.4 + open) + 0.035 * open * smoothstep(0.1, -0.5, p.y) ; let x = abs(p.x); let inside_ = x - edge; let left_ = max(wide - edge, 0.05); let fold = (x - edge) / left_ * 15.0 + 0.25 * sin(p.y * 3.0 + u.time * 0.9 + sign(p.x)) + 0.10 * u.bass * sin(p.y * 9.0 - u.time * 4.0);
+  let w = cos(fold * TAU * 0.5); let round_ = 0.5 + 0.5 * w; let velvet = mix(vec3f(0.42, 0.020, 0.040), mix(tint(0.85), vec3f(0.6, 0.02, 0.05), 0.55) * 0.55, 0.5); let up_ = exp(-(p.y + 0.5) * 2.2); let light = 0.10 + foot * (0.85 * up_ + 0.18) + on_ * 0.16; var drape = velvet * (0.10 + 1.15 * pow(round_, 1.6)) * light + velvet * pow(round_, 9.0) * 0.55 * light + noise(vec2f(x * 210.0, p.y * 60.0)) * 0.012 * light;
+  let hem = smoothstep(-0.415, -0.420, p.y) * smoothstep(-0.448, -0.443, p.y); drape = mix(drape, vec3f(0.85, 0.62, 0.22) * (0.35 + 0.75 * round_) * light * 1.2, hem * 0.9); let shadow = exp(-max(-inside_, 0.0) * 11.0) * 0.65; o = o * (1.0 - shadow * (1.0 - 0.3 * on_)); o = mix(o, drape, ink(-inside_, px() * 1.5));
+  // Le lambrequin en haut, sa frange, et la rampe au bord de la scène.
+  let s = abs(fract(p.x / ratio() * 5.0 + 0.5) - 0.5) * 2.0; let drop_ = 0.388 + 0.050 * s * s + 0.004 * sin(u.time * 0.8 + p.x * 3.0); let wave_ = 0.5 + 0.5 * cos((p.x * 26.0 + (1.0 - s) * 4.0 * (p.y - 0.5))); let top_ = velvet * (0.25 + 0.95 * wave_) * (0.22 + 0.20 * foot + 0.20 * on_); o *= 1.0 - 0.55 * smoothstep(0.06, 0.0, drop_ - p.y) * step(p.y, drop_); o = mix(o, top_, ink(drop_ - p.y, px())); o = mix(o, vec3f(0.80, 0.58, 0.20) * (0.30 + 0.6 * foot) * (0.6 + 0.4 * step(0.5, fract(p.x * 130.0))), ink(abs(p.y - drop_ - 0.004) - 0.0085, px()));
+  let floor_ = -0.455; if (p.y < floor_ + 0.02) { let plank = abs(fract(p.x * 6.0 / (1.0 + (floor_ - p.y) * 5.0)) - 0.5); var g = vec3f(0.16, 0.085, 0.045) * (0.8 + 0.4 * noise(vec2f(p.x * 7.0, p.y * 160.0))) * (1.0 - 0.5 * smoothstep(0.48, 0.5, plank)) * (0.25 + 0.9 * foot); o = mix(o, g, ink(p.y - floor_, px())); }
+  { let k = 17.0; let i = floor(p.x / ratio() * k); let at = vec2f((i + 0.5) / k * ratio(), floor_ - 0.010); let v2 = band(clamp(abs(i + 0.5) / k * 2.0, 0.0, 1.0)); let d = length((p - at) * vec2f(0.9, 1.0)); let glow = mix(vec3f(1.0, 0.72, 0.36), tint(0.9), 0.25) * foot * (0.55 + 0.75 * v2 * f); o += glow * (exp(-d * 34.0) * 0.55 + smoothstep(0.012, 0.007, d) * 0.9); }
+  return o;
+}

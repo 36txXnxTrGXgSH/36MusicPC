@@ -56,6 +56,9 @@ pub enum Kind {
     Train,
     Shore,
     Deck,
+    /// Trucages du dessin animé, puis lumières qui révèlent une scène.
+    Cel,
+    Stage,
     /// Mots animés : l'effet et l'usage sont dans `Key::part`.
     Text,
     Photo,
@@ -159,7 +162,7 @@ impl Kind {
         }
     }
 
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 37] = [
         Self::Spectrum,
         Self::Waves,
         Self::Particles,
@@ -193,6 +196,8 @@ impl Kind {
         Self::Train,
         Self::Shore,
         Self::Deck,
+        Self::Cel,
+        Self::Stage,
         Self::Text,
         Self::Photo,
     ];
@@ -233,6 +238,8 @@ impl Kind {
             Self::Train => &["À vapeur", "Rapide", "À la fenêtre"],
             Self::Shore => &["Grande plage", "Île", "Nuit lumineuse"],
             Self::Deck => &["Disque noir", "Disque coloré", "Disque illustré"],
+            Self::Cel => &["Duel", "Fumée au ralenti", "Explosions", "Traînées"],
+            Self::Stage => &["Fresque fluo", "Concert", "Grotte peinte", "Vitrail", "Aquarium"],
             Self::Text | Self::Photo => &[],
         }
     }
@@ -272,6 +279,8 @@ impl Kind {
             Self::Train => wgsl!("train.wgsl"),
             Self::Shore => wgsl!("shore.wgsl"),
             Self::Deck => wgsl!("deck.wgsl"),
+            Self::Cel => wgsl!("cel.wgsl"),
+            Self::Stage => wgsl!("scenes_lumiere.wgsl"),
             Self::Text => wgsl!("text/base.wgsl"),
             Self::Photo => wgsl!("photo/base.wgsl"),
         }
@@ -283,7 +292,7 @@ pub(crate) const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm
 const FEEDBACK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Un effet du diaporama par shader : chacun se construit vite, à la première utilisation.
-pub(crate) const EFFECTS: usize = 54;
+pub(crate) const EFFECTS: usize = 68;
 
 fn effect(part: u8) -> Text {
     match usize::from(part) % EFFECTS {
@@ -293,7 +302,6 @@ fn effect(part: u8) -> Text {
         3 => wgsl!("photo/neon.wgsl"),
         4 => wgsl!("photo/cercle.wgsl"),
         5 => wgsl!("photo/barres.wgsl"),
-        6 => wgsl!("photo/profondeur.wgsl"),
         7 => wgsl!("photo/glitch.wgsl"),
         8 => wgsl!("photo/blocs.wgsl"),
         9 => wgsl!("photo/kaleidoscope.wgsl"),
@@ -326,7 +334,6 @@ fn effect(part: u8) -> Text {
         36 => wgsl!("photo/jeu_pistes.wgsl"),
         37 => wgsl!("photo/jeu_cibles.wgsl"),
         38 => wgsl!("photo/jeu_glisse.wgsl"),
-        39 => wgsl!("photo/jeu_tambour.wgsl"),
         40 => wgsl!("photo/buee.wgsl"),
         41 => wgsl!("photo/essuie.wgsl"),
         42 => wgsl!("photo/page_tournee.wgsl"),
@@ -334,13 +341,28 @@ fn effect(part: u8) -> Text {
         44 => wgsl!("photo/peinture.wgsl"),
         45 => wgsl!("photo/televiseur.wgsl"),
         46 => wgsl!("photo/mur_ecrans.wgsl"),
-        47 => wgsl!("photo/apesanteur.wgsl"),
         48 => wgsl!("photo/planetes.wgsl"),
         49 => wgsl!("photo/plein_air.wgsl"),
         50 => wgsl!("photo/wagon.wgsl"),
         51 => wgsl!("photo/affiches.wgsl"),
+        52 => wgsl!("photo/maree.wgsl"),
         53 => wgsl!("photo/incantation.wgsl"),
-        _ => wgsl!("photo/maree.wgsl"),
+        54 => wgsl!("photo/impact.wgsl"),
+        55 => wgsl!("photo/fumee.wgsl"),
+        56 => wgsl!("photo/explosion.wgsl"),
+        57 => wgsl!("photo/trainees.wgsl"),
+        58 => wgsl!("photo/craie.wgsl"),
+        59 => wgsl!("photo/projecteurs.wgsl"),
+        60 => wgsl!("photo/trois_couleurs.wgsl"),
+        61 => wgsl!("photo/lumiere_noire.wgsl"),
+        62 => wgsl!("photo/lampe.wgsl"),
+        63 => wgsl!("photo/persiennes.wgsl"),
+        64 => wgsl!("photo/rideau.wgsl"),
+        65 => wgsl!("photo/orage.wgsl"),
+        66 => wgsl!("photo/grotte.wgsl"),
+        67 => wgsl!("photo/musee.wgsl"),
+        // Les places retirées n'arrivent jamais à l'écran.
+        _ => wgsl!("photo/simple.wgsl"),
     }
 }
 
@@ -360,16 +382,18 @@ impl Key {
                 let mut parts = vec![wgsl!("tools.wgsl"), own];
                 // Ce que partagent les jeux, puis les deux miroirs.
                 match self.part {
-                    36..=39 => parts.extend([wgsl!("sky.wgsl"), wgsl!("photo/decor.wgsl")]),
+                    36..=38 => parts.extend([wgsl!("sky.wgsl"), wgsl!("photo/decor.wgsl")]),
                     28 => parts.push(wgsl!("photo/poses.wgsl")),
                     40 | 41 => parts.extend([wgsl!("steam.wgsl"), wgsl!("photo/miroir.wgsl")]),
                     42 | 43 => parts.push(wgsl!("photo/papier.wgsl")),
                     45 | 46 => parts.extend([wgsl!("letters.wgsl"), wgsl!("set.wgsl")]),
-                    47 | 48 => parts.push(wgsl!("earth.wgsl")),
+                    48 => parts.push(wgsl!("earth.wgsl")),
                     49 => parts.extend([wgsl!("sky.wgsl"), wgsl!("people.wgsl")]),
                     50 => parts.extend([wgsl!("sky.wgsl"), wgsl!("rail.wgsl")]),
                     51 => parts.extend([wgsl!("letters.wgsl"), wgsl!("wall.wgsl")]),
                     52 => parts.extend([wgsl!("sky.wgsl"), wgsl!("coast.wgsl")]),
+                    54..=58 => parts.push(wgsl!("trucages.wgsl")),
+                    59..=67 => parts.push(wgsl!("lumieres.wgsl")),
                     _ => {}
                 }
                 parts.push(effect(self.part));
@@ -411,6 +435,8 @@ impl Key {
             ]),
             Kind::Shore => with(&[wgsl!("tools.wgsl"), wgsl!("sky.wgsl"), wgsl!("coast.wgsl"), own]),
             Kind::Deck => with(&[wgsl!("tools.wgsl"), own]),
+            Kind::Cel => with(&[wgsl!("tools.wgsl"), wgsl!("trucages.wgsl"), own]),
+            Kind::Stage => with(&[wgsl!("tools.wgsl"), wgsl!("lumieres.wgsl"), own]),
             k if k.is_world() => with(&[wgsl!("world/base.wgsl"), own]),
             _ => with(&[own]),
         }
@@ -631,6 +657,13 @@ pub(crate) fn style_key(style: usize) -> Key {
     Key { kind: Kind::Photo, part: style.min(EFFECTS - 1) as u8 }
 }
 
+impl Shader {
+    /// Place de la photo réduite devant son mot : coin et taille, en parts de l'écran.
+    pub(crate) fn card(&self) -> Option<[f32; 4]> {
+        self.words.as_ref().and_then(|w| w.card)
+    }
+}
+
 /// Un shader construit.
 enum Built {
     Flat(wgpu::RenderPipeline),
@@ -834,10 +867,29 @@ pub(crate) fn pass<'a>(
     })
 }
 
+/// Partage la mesure entre deux passes : le début à la première, la fin à la seconde.
+fn split<'a>(
+    timing: Option<wgpu::RenderPassTimestampWrites<'a>>,
+    two: bool,
+) -> [Option<wgpu::RenderPassTimestampWrites<'a>>; 2] {
+    let Some(t) = timing else { return [None, None] };
+    if !two {
+        return [None, Some(t)];
+    }
+    let (from, to) = (t.beginning_of_pass_write_index, t.end_of_pass_write_index);
+    let part = |a, b| wgpu::RenderPassTimestampWrites {
+        query_set: t.query_set,
+        beginning_of_pass_write_index: a,
+        end_of_pass_write_index: b,
+    };
+    [Some(part(from, None)), Some(part(None, to))]
+}
+
 /// Passe qui garde ce que contient `view`.
 pub(crate) fn pass_over<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     view: &wgpu::TextureView,
+    timing: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) -> wgpu::RenderPass<'a> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("visuels.mots"),
@@ -848,7 +900,7 @@ pub(crate) fn pass_over<'a>(
             ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
         })],
         depth_stencil_attachment: None,
-        timestamp_writes: None,
+        timestamp_writes: timing,
         occlusion_query_set: None,
         multiview_mask: None,
     })
@@ -1067,7 +1119,8 @@ impl Bank {
         timing: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         if let Some(p) = &s.photos {
-            self.load_photos(device, queue, encoder, p, s.words.as_deref());
+            let words = s.words.as_deref().filter(|w| w.card.is_none());
+            self.load_photos(device, queue, encoder, p, words);
         }
         let offset = slot * self.stride;
         if s.key.kind == Kind::Text {
@@ -1091,7 +1144,29 @@ impl Bank {
             Kind::Photo => self.photo_group.as_ref().map(|g| &g.1),
             _ => None,
         };
-        let mut pass = pass(encoder, view, None, timing);
+        // Une photo réduite se pose sur son décor et son mot, mesurés avec elle.
+        let card = s.card();
+        let [first, last] = split(timing, card.is_some());
+        if let (Some(p), Some(l), Some(_)) = (&s.photos, &s.words, card)
+            && let Some(Built::Flat(back)) = self.pipelines.get(&Use::Back.key(l.effect))
+            && let Some((_, [image, field])) = self.photos.iter().find(|(id, _)| *id == p.now.id)
+        {
+            let table = l.placed(size[0] / size[1]).0;
+            self.press.load(device, queue, l, &table, Some((p.now.id, Some(field), image)), text::ON_PHOTO);
+            let mut pass = pass(encoder, view, None, first);
+            pass.set_pipeline(back);
+            pass.set_bind_group(0, &self.group, &[PHOTO_SLOT as u32 * self.stride]);
+            self.press.draw(&mut pass, l.sheet.id, p.now.id, text::ON_PHOTO);
+        } else {
+            drop(first.map(|t| pass(encoder, view, None, Some(t))));
+        }
+        let mut pass =
+            if card.is_some() { pass_over(encoder, view, last) } else { pass(encoder, view, None, last) };
+        if let Some([x, y, w, h]) = card {
+            let [x, w] = [x, w].map(|v| (v * size[0]).round());
+            let [y, h] = [y, h].map(|v| (v * size[1]).round());
+            pass.set_viewport(x, y, w.max(1.0), h.max(1.0), 0.0, 1.0);
+        }
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.group, &[offset]);
         if let Some(g) = extra {
@@ -1125,7 +1200,8 @@ impl Bank {
         }
     }
 
-    /// Prépare un mot à poser sur l'écran : données, lettres. Vrai s'il peut être dessiné.
+    /// Prépare un mot à poser sur l'écran : données, lettres, et l'image dessous s'il en prend les
+    /// couleurs contraires. Vrai s'il peut être dessiné.
     pub fn load_caption(
         &mut self,
         device: &wgpu::Device,
@@ -1133,19 +1209,20 @@ impl Bank {
         l: &Lettering,
         u: &Uniforms,
         table: &text::Table,
+        under: Option<text::Under<'_>>,
     ) -> bool {
         let at = u64::from(self.stride) * SCREEN_SLOT as u64;
         queue.write_buffer(&self.uniform, at, bytemuck::bytes_of(u));
-        self.press.load(device, queue, l, table, None, text::ON_SCREEN);
+        self.press.load(device, queue, l, table, under, text::ON_SCREEN);
         self.pipelines.contains_key(&Use::Over.key(l.effect))
     }
 
     /// Pose ce mot dans la passe en cours.
-    pub fn draw_caption(&self, pass: &mut wgpu::RenderPass<'_>, effect: usize, sheet: u64) {
+    pub fn draw_caption(&self, pass: &mut wgpu::RenderPass<'_>, effect: usize, [sheet, under]: [u64; 2]) {
         if let Some(Built::Flat(p)) = self.pipelines.get(&Use::Over.key(effect)) {
             pass.set_pipeline(p);
             pass.set_bind_group(0, &self.group, &[SCREEN_SLOT as u32 * self.stride]);
-            self.press.draw(pass, sheet, 0, text::ON_SCREEN);
+            self.press.draw(pass, sheet, under, text::ON_SCREEN);
         }
     }
 
@@ -1214,7 +1291,7 @@ impl Bank {
             && let Some((_, [image, field])) = self.photos.iter().find(|(id, _)| *id == now)
         {
             let (table, area) = l.placed(p.now.aspect());
-            self.press.load(device, queue, l, &table, Some((now, field)), text::ON_PHOTO);
+            self.press.load(device, queue, l, &table, Some((now, Some(field), image)), text::ON_PHOTO);
             let common = (&self.group, PHOTO_SLOT as u32 * self.stride);
             let moved = p.stills[0].is_some();
             self.press.ink(device, encoder, pipe, common, (now, image.texture()), moved, area, l.sheet.id);
@@ -1304,6 +1381,7 @@ impl Bank {
     /// La première image de travail ne contient plus le diaporama.
     pub fn moved(&mut self) {
         self.shown = None;
+        self.press.moved();
     }
 
     fn feedback(&mut self, device: &wgpu::Device, size: [u32; 2]) {
@@ -1460,6 +1538,10 @@ impl Visualizer for ShaderVisual {
             Kind::Train => ("train", "Train", "Un train qui traverse villes, campagnes et bords de mer"),
             Kind::Shore => ("plage", "Plage", "La mer et le sable vus du ciel, à toute heure"),
             Kind::Deck => ("vinyle", "Vinyle", "Le décor de la platine"),
+            Kind::Cel => ("dessin", "Dessin animé", "Impacts, fumées et explosions dessinés image par image"),
+            Kind::Stage => {
+                ("lumieres", "Lumières de scène", "La lumière révèle une scène cachée dans le noir")
+            }
             Kind::Text => ("mots", "Mots", "Texte"),
             Kind::Photo => ("photo", "Photo", "Diaporama"),
         };
@@ -1510,6 +1592,8 @@ fn pause_between(kind: Kind) -> Option<[f32; 2]> {
         // Le temps de s'asseoir, de s'allonger, de montrer une étoile.
         Kind::Gazers => [2.4, 5.0],
         Kind::Train => [3.0, 7.0],
+        Kind::Cel => [2.2, 5.0],
+        Kind::Stage => [2.4, 6.0],
         _ => return None,
     })
 }

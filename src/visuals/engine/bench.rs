@@ -220,6 +220,7 @@ pub fn frame<'a>(t: f64, s: &'a SoundFrame, options: &'a Options, look: Look, ti
         backdrop: true,
         path: Path { id: 1, travel: t * 5.0 },
         hand: hand(t),
+        pointer: None,
     }
 }
 
@@ -630,7 +631,8 @@ fn gpu_diaporama() {
     let moments: Vec<f32> = wanted.split(',').filter_map(|m| m.trim().parse().ok()).collect();
     let mut card = Card::new([3440, 1440]);
     super::timing::measure(true);
-    let names = STYLES[1..].iter().enumerate().map(|(i, n)| (n.to_string(), i, None));
+    let names = STYLES[1..].iter().enumerate().filter(|n| !n.1.is_empty());
+    let names = names.map(|(i, n)| (n.to_string(), i, None));
     let changes = TRANSITIONS.iter().enumerate().map(|(i, n)| (format!("transition {n}"), 0, Some(i)));
     let mut worst = (0.0f32, String::new());
     // `M36_MOTS` : un mot dans la photo, sur les petites images.
@@ -652,7 +654,9 @@ fn gpu_diaporama() {
             // Un cycle entier entre deux événements ; la page de BD ouvre ses cases.
             let (cycle, page) = (
                 match style {
-                    28 | 53 => 8.0,
+                    28 | 53 | 56 | 64 => 8.0,
+                    55 => 6.0,
+                    52 | 65..=67 => 4.0,
                     41 => 9.0,
                     43 => 2.6,
                     _ => 1.8,
@@ -682,7 +686,10 @@ fn gpu_diaporama() {
                 } else {
                     1.0
                 };
-                let (list, hand) = play.map(|p| notes.near(&f, p)).unwrap_or_default();
+                let (list, mut hand) = play.map(|p| notes.near(&f, p)).unwrap_or_default();
+                if style == 62 {
+                    hand = [0.5 + 0.3 * (own * 0.7).sin(), 0.42 + 0.2 * (own * 0.9).cos()];
+                }
                 let scene = gpu::PhotoScene {
                     photos: gpu::Photos {
                         now: photos[0].clone(),
@@ -707,7 +714,12 @@ fn gpu_diaporama() {
                         turn,
                         since,
                         if page { 0.45 } else { cycle } - since,
-                        turn - if page { 4.0 } else { 2.0 },
+                        // `M36_PREMIER` : l'image vient d'arriver.
+                        if std::env::var_os("M36_PREMIER").is_some() {
+                            0.0
+                        } else {
+                            turn - if page { 4.0 } else { 2.0 }
+                        },
                     ],
                     notes: list,
                     hand,
@@ -829,6 +841,7 @@ fn gpu_animations() {
 #[ignore = "mesure sur la carte graphique"]
 fn gpu_texte() {
     use crate::text::{EFFECTS, Settings, Use, Words};
+    use m36_core::config::TextPlace;
     let text = |name: &str, usual: &str| std::env::var(name).unwrap_or_else(|_| usual.into());
     let number = |name: &str, usual: usize| text(name, "").parse().unwrap_or(usual);
     let only = text("M36_ECRANS", "");
@@ -839,11 +852,16 @@ fn gpu_texte() {
         let files = crate::pictures::list(std::path::Path::new(&dir));
         Arc::new(Photo::load(&files[number("M36_IMAGE", 0) % files.len()]).unwrap())
     });
-    let uses: Vec<Use> = [Use::Scene, Use::Over, Use::Photo]
+    let uses: Vec<Use> = [Use::Scene, Use::Over, Use::Photo, Use::Back]
         .into_iter()
-        .filter(|u| number("M36_USAGE", *u as usize) == *u as usize && (*u != Use::Photo || photo.is_some()))
+        .filter(|u| {
+            number("M36_USAGE", *u as usize) == *u as usize
+                && (!matches!(u, Use::Photo | Use::Back) || photo.is_some())
+        })
         .collect();
-    let size = if out.is_some() { [1280, 720] } else { [3440u32, 1440] };
+    // M36_HD=1 : mesures en 1920 × 1080.
+    let wide = if std::env::var_os("M36_HD").is_some() { [1920, 1080] } else { [3440u32, 1440] };
+    let size = if out.is_some() { [1280, 720] } else { wide };
     let ratio = size[0] as f32 / size[1] as f32;
     let (mut card, o) = (Card::new(size), options());
     let under = gpu::Kind::Ambience;
@@ -858,6 +876,10 @@ fn gpu_texte() {
             card.build(usage.key(i));
             let mut s = Settings { style: i + 1, force: 1.0, speed: 1.0, ..Default::default() };
             s.text.words = text("M36_MOTS", "Minuit");
+            s.invert = std::env::var("M36_INVERSE").is_ok();
+            s.text.font = std::env::var("M36_POLICE").ok().and_then(|v| v.parse().ok());
+            s.text.place = [TextPlace::Auto, TextPlace::Top, TextPlace::Middle, TextPlace::Bottom]
+                [number("M36_PLACE", 0).min(3)];
             let mut words = Words::default();
             let at = |own: f32| {
                 let mut s = sound(40.0 + f64::from(own));
@@ -886,6 +908,13 @@ fn gpu_texte() {
                         base.key = usage.key(i);
                         words.on_screen(&mut l, &s);
                         base.words = Some(Box::new(l));
+                    }
+                    (Use::Back, Some(photo)) => {
+                        l.table.life[0] = 5.0 + own;
+                        let l = (0..90)
+                            .fold(None, |_, _| words.behind_photo(Some(l.clone()), &s, photo, ratio, 0.05));
+                        base = gpu::photo(still(photo, below, own), &f, colors);
+                        base.words = l.filter(|_| with).map(Box::new);
                     }
                     (Use::Photo, Some(photo)) => {
                         words.in_photo(&mut l, &s, photo, ratio);

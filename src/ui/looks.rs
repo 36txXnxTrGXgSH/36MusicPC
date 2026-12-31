@@ -58,7 +58,12 @@ pub fn swatch(ui: &mut Ui, t: &Theme, name: &str, c: [[u8; 3]; 3], on: bool) -> 
 
 impl App {
     pub fn look(&self, id: &str) -> VisualLook {
-        self.config.ui.looks.get(id).cloned().unwrap_or_else(|| VisualLook::initial(id))
+        let mut l = self.config.ui.looks.get(id).cloned().unwrap_or_else(|| VisualLook::initial(id));
+        // Un effet retiré depuis laisse la main au choix automatique.
+        if id == "diaporama" && !m36_visuals::slideshow::kept(l.variant) {
+            l.variant = 0;
+        }
+        l
     }
 
     /// Réglages du visualiseur traduits en couleurs. `cover` : couleur dominante de la pochette.
@@ -66,7 +71,7 @@ impl App {
         let l = self.look(id);
         let mut p = self.theme.palette();
         match l.colors {
-            VisualColors::Theme => {}
+            VisualColors::Theme | VisualColors::Invert => {}
             VisualColors::Image => {
                 if let Some(c) = cover {
                     [p.accent, p.secondary] = pair(c);
@@ -107,7 +112,8 @@ impl App {
     pub fn text_settings(&self, cover: Option<Color32>) -> m36_visuals::text::Settings {
         let (look, palette, speed) = self.resolve_look("texte", cover);
         // Sans choix de couleurs, celles de l'animation dessous.
-        let own = self.look("texte").colors != VisualColors::Theme;
+        let wanted = self.look("texte").colors;
+        let own = !matches!(wanted, VisualColors::Theme | VisualColors::Invert);
         m36_visuals::text::Settings {
             text: self.config.ui.text.clone(),
             style: look.variant,
@@ -115,6 +121,7 @@ impl App {
             speed,
             among: look.among,
             colors: own.then_some([palette.accent, palette.secondary]),
+            invert: wanted == VisualColors::Invert,
         }
     }
 

@@ -9,7 +9,7 @@ use crate::gpu::{
     self, Bank, CANVAS, Key, PHOTO_SLOT, SCREEN_SLOT, SLOTS, Shader, Uniforms, build, filtering, layout,
     pass, picture, texture, view_entry, with_common,
 };
-use crate::text::{Lettering, Use, pixels};
+use crate::text::{Lettering, SCREENS, Use, pixels};
 use bytemuck::Zeroable;
 use egui::{PaintCallbackInfo, Rect, Ui};
 use egui_wgpu::wgpu;
@@ -72,6 +72,8 @@ pub(crate) struct Compose {
 
 /// Images de travail, à la taille de la vue : une seule pour une animation simple, quatre sinon.
 struct Pool {
+    /// Rang de cette réserve depuis le lancement.
+    born: u32,
     size: [u32; 2],
     views: Vec<wgpu::TextureView>,
     /// Groupe « dessous, dessus » pour chaque paire d'images.
@@ -93,11 +95,12 @@ pub(crate) struct Studio {
     show: wgpu::RenderPipeline,
     mirror: wgpu::Sampler,
     pool: Option<Pool>,
+    pools: u32,
     timer: Option<Timer>,
     /// Images à montrer : ancienne, nouvelle.
     result: Option<[usize; 2]>,
     /// Mot à poser sur l'écran : effet, lettres, place en parts de l'écran.
-    caption: Option<(usize, u64, [f32; 4])>,
+    caption: Option<(usize, [u64; 2], [f32; 4])>,
     data: Vec<u8>,
 }
 
@@ -159,6 +162,7 @@ impl Studio {
             pair,
             four,
             pool: None,
+            pools: 0,
             result: None,
             caption: None,
             data: Vec::new(),
@@ -174,6 +178,7 @@ impl Studio {
             }
         }
         self.bank.moved();
+        self.pools += 1;
         let views: Vec<_> = (0..count).map(|_| texture(device, "visuels.couche", size, CANVAS)).collect();
         let glow = [4, 8, 16, 32]
             .map(|k| texture(device, "visuels.halo", [(size[0] / k).max(4), (size[1] / k).max(4)], CANVAS));
@@ -199,7 +204,7 @@ impl Studio {
             layout: &self.four,
             entries: &entries,
         });
-        self.pool = Some(Pool { size, views, pairs, glow, softened, lit, spare: 0 });
+        self.pool = Some(Pool { born: self.pools, size, views, pairs, glow, softened, lit, spare: 0 });
     }
 
     /// Dessine toutes les couches dans les images de travail.
@@ -246,19 +251,25 @@ impl Studio {
             u.layer = [l.blend as u8 as f32, l.opacity, l.pan, l.zoom];
             (u.shape[0], u.shape[1]) = (l.mirror as u8 as f32, f32::from(l.invert));
             if l.shader.key.kind == gpu::Kind::Photo {
+                let card = l.shader.card();
+                if let Some([.., w, h]) = card {
+                    u.size = [(u.size[0] * w).max(8.0), (u.size[1] * h).max(8.0)];
+                }
+                // Réduite, la photo ne remplit pas l'image gardée : sa transition part de la photo d'avant.
+                let kept = kept.filter(|_| card.is_none());
                 u.ground[3] = f32::from(self.bank.hold(device, encoder, &l.shader, kept));
             }
             if l.shader.key.kind.is_world() {
                 self.bank.worlds.aim(device, l.shader.key.kind, &mut u, l.shader.path);
             }
             if let Some(w) = &l.shader.words {
-                let mut own = u;
+                let (mut own, framed) = (u, w.card.is_some());
                 w.dress(&mut own);
                 match &l.shader.photos {
-                    // Le mot se dessine dans la photo, à sa taille à elle.
+                    // Le mot se dessine dans la photo, à sa taille à elle, ou sous elle.
                     Some(p) => {
                         let (w, h) = p.now.levels[0].dimensions();
-                        own.size = [w as f32, h as f32];
+                        own.size = if framed { size.map(|v| v as f32) } else { [w as f32, h as f32] };
                         put(&mut self.data, self.bank.stride, PHOTO_SLOT, &own);
                     }
                     None => u = own,
@@ -422,7 +433,8 @@ impl Compose {
         let all = || self.now.iter().chain(&self.old).flat_map(|s| &s.layers);
         let layers = all().map(|l| l.shader.key).chain(all().filter_map(|l| l.shader.next));
         let on_photos = all().filter(|l| l.shader.photos.is_some()).filter_map(|l| l.shader.words.as_ref());
-        let layers = layers.chain(on_photos.map(|w| Use::Photo.key(w.effect)));
+        let usage = |w: &Lettering| if w.card.is_some() { Use::Back } else { Use::Photo };
+        let layers = layers.chain(on_photos.map(move |w| usage(w).key(w.effect)));
         layers.chain(self.warm.iter().copied())
     }
 
@@ -459,22 +471,31 @@ impl Studio {
         let mut u = c.uniforms;
         w.dress(&mut u);
         u.size = c.size;
-        let (table, area) = w.placed(c.size[0] / c.size[1]);
-        if self.bank.load_caption(device, queue, w, &u, &table) {
-            self.caption = Some((w.effect, w.sheet.id, area));
+        let (mut table, area) = w.placed(c.size[0] / c.size[1]);
+        // Pour des couleurs contraires, le mot lit la scène déjà composée.
+        let at = self.result.map(|r| r[1]).filter(|_| table.mode[1] > 1.5);
+        let under = at
+            .zip(self.pool.as_ref())
+            .and_then(|(i, p)| Some((SCREENS | u64::from(p.born) << 8 | i as u64, None, p.views.get(i)?)));
+        if under.is_none() {
+            table.mode[1] = 0.0;
+        }
+        let ids = [w.sheet.id, under.map_or(0, |u| u.0)];
+        if self.bank.load_caption(device, queue, w, &u, &table, under) {
+            self.caption = Some((w.effect, ids, area));
         }
     }
 
     /// Pose le mot préparé. `view` et `clip` : la zone de l'animation et sa partie visible, en pixels.
     pub fn show_caption(&self, pass: &mut wgpu::RenderPass<'_>, view: [u32; 4], clip: [u32; 4]) {
-        let Some((effect, sheet, area)) = self.caption else { return };
+        let Some((effect, ids, area)) = self.caption else { return };
         // Seule la zone du mot est calculée.
         let p = pixels(area, [view[2], view[3]], 1);
         let from = [0, 1].map(|k| (view[k] + p[k]).max(clip[k]));
         let to = [0, 1].map(|k| (view[k] + p[k + 2]).min(clip[k] + clip[k + 2]));
         if to[0] > from[0] && to[1] > from[1] {
             pass.set_scissor_rect(from[0], from[1], to[0] - from[0], to[1] - from[1]);
-            self.bank.draw_caption(pass, effect, sheet);
+            self.bank.draw_caption(pass, effect, ids);
         }
     }
 }

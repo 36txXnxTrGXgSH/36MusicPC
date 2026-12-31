@@ -848,6 +848,10 @@ impl App {
         let hand =
             if !taken && self.plays_vinyl(&scene) { self.scratch(ui, rect) } else { Default::default() };
         let quality = self.state.info.quality();
+        let pointer = ui.input(|i| {
+            let p = i.pointer.hover_pos().filter(|p| rect.contains(*p));
+            p.filter(|_| i.pointer.time_since_last_movement() < 2.5).map(|p| (p - rect.min) / rect.size())
+        });
         let avatar = self.assistant.view().state;
         let empty = "Rien en lecture";
         let frame = m36_visuals::Frame {
@@ -879,6 +883,7 @@ impl App {
             backdrop: true,
             path: Default::default(),
             hand,
+            pointer,
         };
         let mut engine = std::mem::take(&mut self.engine);
         engine.paint(ui, rect, &scene, &frame, &looks);
@@ -1000,8 +1005,13 @@ impl eframe::App for App {
         if !self.trial()
             && let Some(paths) = m36_core::inbox::take(&self.library.paths)
         {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            // Un fichier ouvert se joue dans le mini lecteur ; l'application relancée rend la grande fenêtre.
+            if self.mini.open && paths.is_empty() {
+                self.leave_mini(ctx);
+            } else if !self.mini.open {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
             self.open_paths(paths, true);
         }
         while let Some(r) = self.assistant.screen_request() {
@@ -1055,8 +1065,8 @@ impl eframe::App for App {
             );
         }
         self.covers.poll();
-        // Réduite, la fenêtre n'est appelée que pour le mini lecteur : rien d'autre à dessiner.
-        if self.mini.open && ctx.input(|i| i.viewport().visible()) == Some(false) {
+        // Cachée, la fenêtre n'est appelée que pour le mini lecteur : rien d'autre à dessiner.
+        if self.mini.away() {
             self.show_mini(&ctx);
             return;
         }

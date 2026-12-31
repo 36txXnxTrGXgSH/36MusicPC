@@ -5,7 +5,7 @@ use super::Frame;
 use m36_analyse::hits::DROP;
 use m36_analyse::{Pulse, TrackMap};
 use m36_jeux::glide::{self, Rules};
-use m36_jeux::{Level, aim, drum, lanes};
+use m36_jeux::{Level, aim, lanes};
 
 /// Avant le prochain événement, quand rien ne le prévoit.
 const FAR: f32 = 99.0;
@@ -87,7 +87,6 @@ pub enum Play {
     Lanes,
     Aim,
     Glide,
-    Drum,
 }
 
 /// Notes envoyées à la carte graphique, et temps montré devant et derrière, en secondes.
@@ -124,11 +123,6 @@ impl Notes {
                     self.list.extend(each);
                 }
             }
-            Play::Drum => {
-                let kind = |n: &drum::Note| u32::from(n.rim) + 2 * u32::from(n.big);
-                let all = drum::chart(map, Level::Normal);
-                self.list.extend(all.iter().map(|n| (secs(n.ms), secs(n.length), pack(kind(n), n.length))));
-            }
             Play::Glide => {
                 let c = glide::chart(map, Level::Normal, Rules::Match);
                 let kind = |b: &glide::Block| u32::from(b.lane) + 4 * b.color.map_or(0, |c| 1 + u32::from(c));
@@ -161,7 +155,6 @@ impl Notes {
                 let h = n.wrapping_mul(2_654_435_761) >> 16;
                 let what = match play {
                     Play::Lanes => h % 5,
-                    Play::Drum => h % 2,
                     Play::Glide => h % 3 + 4 * (1 + h / 7 % 6),
                     Play::Aim => 40 + h % 170 + 256 * (40 + h / 11 % 170) + 65536 * (1 + n % 4),
                 };
@@ -252,7 +245,7 @@ mod tests {
     fn game_notes_arrive_in_order_and_the_hand_follows() {
         let map = song();
         let (options, sound) = (Options::default(), SoundFrame::default());
-        for play in [Play::Lanes, Play::Aim, Play::Glide, Play::Drum] {
+        for play in [Play::Lanes, Play::Aim, Play::Glide] {
             let mut notes = Notes::default();
             let mut most = 0;
             for i in 0..400 {

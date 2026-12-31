@@ -9,21 +9,51 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Polices proposées : nom, fichiers dans l'ordre de préférence.
-pub const FONTS: [(&str, &[&str]); 10] = [
-    ("Épaisse", &["seguibl.ttf", "ariblk.ttf"]),
-    ("Affiche", &["impact.ttf", "seguibl.ttf"]),
-    ("Technique", &["bahnschrift.ttf", "segoeuib.ttf"]),
-    ("Ronde", &["comicbd.ttf", "LHANDW.TTF"]),
-    ("Machine à écrire", &["courbd.ttf", "consolab.ttf"]),
-    ("Livre", &["georgiab.ttf", "timesbd.ttf"]),
-    ("Pinceau", &["segoescb.ttf", "segoeprb.ttf"]),
-    ("Au feutre", &["Inkfree.ttf", "segoeprb.ttf"]),
-    ("Console", &["consolab.ttf", "courbd.ttf"]),
-    ("Mélange", &[]),
+/// Une police proposée. `weight` et `width` règlent une police variable ; `grow` épaissit chaque lettre,
+/// en cadratins, ce qui arrondit ses angles ; `gap` écarte les lettres.
+pub struct Face {
+    pub name: &'static str,
+    /// Dans l'ordre de préférence.
+    files: &'static [&'static str],
+    weight: f32,
+    width: f32,
+    grow: f32,
+    gap: f32,
+}
+
+const fn face(name: &'static str, files: &'static [&'static str]) -> Face {
+    Face { name, files, weight: 0.0, width: 100.0, grow: 0.0, gap: 0.02 }
+}
+
+/// Les réglages gardent le rang d'une police : les nouvelles s'ajoutent à la fin.
+pub const FONTS: [Face; 18] = [
+    face("Épaisse", &["seguibl.ttf", "ariblk.ttf"]),
+    face("Affiche", &["impact.ttf", "seguibl.ttf"]),
+    Face { weight: 600.0, ..face("Technique", &["bahnschrift.ttf", "segoeuib.ttf"]) },
+    face("Ronde", &["comicbd.ttf", "LHANDW.TTF"]),
+    face("Machine à écrire", &["courbd.ttf", "consolab.ttf"]),
+    face("Livre", &["georgiab.ttf", "timesbd.ttf"]),
+    face("Pinceau", &["segoescb.ttf", "segoeprb.ttf"]),
+    face("Au feutre", &["Inkfree.ttf", "segoeprb.ttf"]),
+    face("Console", &["consolab.ttf", "courbd.ttf"]),
+    face("Mélange", &[]),
+    Face { weight: 700.0, width: 75.0, ..face("Étroite", &["bahnschrift.ttf", "impact.ttf"]) },
+    Face { weight: 300.0, gap: 0.09, ..face("Tube", &["bahnschrift.ttf", "segoeuil.ttf"]) },
+    Face { weight: 500.0, grow: 0.052, gap: 0.04, ..face("Arrondie", &["bahnschrift.ttf", "segoeuib.ttf"]) },
+    Face { grow: 0.007, ..face("Élégante", &["Gabriola.ttf", "segoesc.ttf"]) },
+    face("Penchée", &["seguibli.ttf", "ariblk.ttf"]),
+    face("Journal", &["framd.ttf", "arialbd.ttf"]),
+    Face { gap: 0.05, ..face("Gravée", &["constanb.ttf", "georgiab.ttf"]) },
+    face("Romantique", &["palabi.ttf", "georgiaz.ttf"]),
 ];
 /// Rang de « Mélange » : chaque lettre prend une autre police.
-pub const MIXED: usize = FONTS.len() - 1;
+pub const MIXED: usize = 9;
+
+/// Police de la lettre `i` dans « Mélange ».
+fn mixed(i: usize) -> usize {
+    [0, 10, 16, 2, 17, 14, 5, 12, 1, 4, 15][i * 4 % 11]
+}
+
 /// Pour les lettres qu'une police n'a pas : latin, japonais et chinois, coréen, symboles.
 const SPARE: [&str; 5] = ["seguibl.ttf", "arialbd.ttf", "YuGothB.ttc", "malgunbd.ttf", "seguisym.ttf"];
 
@@ -217,15 +247,18 @@ struct Shape {
     edges: Vec<[Point; 2]>,
     min: Point,
     max: Point,
+    /// Épaisseur ajoutée tout autour, comprise dans le cadre.
+    grow: f32,
 }
 
 impl Shape {
-    fn new(lines: Vec<[Point; 2]>) -> Self {
+    fn new(lines: Vec<[Point; 2]>, grow: f32) -> Self {
         let edges = visible(&lines);
         let all = || lines.iter().flatten();
         let low = |k: usize| all().map(|p| p[k]).fold(f32::MAX, f32::min);
         let high = |k: usize| all().map(|p| p[k]).fold(f32::MIN, f32::max);
-        Self { min: [low(0), low(1)], max: [high(0), high(1)], edges, lines }
+        let (min, max) = ([low(0) - grow, low(1) - grow], [high(0) + grow, high(1) + grow]);
+        Self { min, max, edges, lines, grow }
     }
 
     /// Distances sur une grille de `w` par `h` points, `scale` par cadratin.
@@ -272,6 +305,7 @@ impl Shape {
                 }
             }
         }
+        out.iter_mut().for_each(|d| *d -= self.grow);
         out
     }
 }
@@ -289,13 +323,16 @@ impl Library {
     }
 
     /// Contour d'une lettre et son avance, dans la première police qui la connaît.
-    fn shape(&mut self, files: &[&'static str], c: char) -> Option<(Vec<[Point; 2]>, f32)> {
-        for name in files.iter().chain(&SPARE) {
+    fn shape(&mut self, face: &Face, c: char) -> Option<(Vec<[Point; 2]>, f32)> {
+        for name in face.files.iter().chain(&SPARE) {
             let dir = &self.dir;
             let data = self.files.entry(name).or_insert_with(|| std::fs::read(dir.join(name)).ok());
             let Some(font) = data.as_ref().and_then(|d| FontRef::from_index(d, 0).ok()) else { continue };
             let Some(id) = font.charmap().map(c) else { continue };
-            let (size, place) = (Size::new(1.0), LocationRef::default());
+            // Une police variable prend sa graisse et sa largeur ; les autres ignorent ces réglages.
+            let axes = [("wght", face.weight), ("wdth", face.width)];
+            let location = if face.weight > 0.0 { font.axes().location(axes) } else { Default::default() };
+            let (size, place) = (Size::new(1.0), LocationRef::from(&location));
             let advance = font.glyph_metrics(size, place).advance_width(id).unwrap_or(0.5);
             let mut pen = Pen::default();
             let Some(outline) = font.outline_glyphs().get(id) else { continue };
@@ -337,28 +374,26 @@ fn split(text: &str, most: usize, width: impl Fn(&str) -> f32) -> Vec<String> {
 pub fn build(text: &str, font: usize, most: usize, scramble: bool) -> Option<Sheet> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let mut fonts = Library::new();
-    let files = |i: usize| {
-        let own = if font == MIXED { [0, 1, 5, 2, 6, 4, 3][i * 5 % 7] } else { font.min(MIXED) };
-        FONTS[own].1
-    };
+    let face = |i: usize| &FONTS[if font == MIXED { mixed(i) } else { font.min(FONTS.len() - 1) }];
     let text: String = text.chars().filter(|c| !c.is_control()).take(MOST + 8).collect();
     let mut known: HashMap<(usize, char), Option<(usize, f32)>> = HashMap::new();
     let mut shapes: Vec<Shape> = Vec::new();
     let mut find = |i: usize, c: char, shapes: &mut Vec<Shape>| {
-        let key = (if font == MIXED { i * 5 % 7 } else { 0 }, c);
+        let key = (if font == MIXED { mixed(i) } else { 0 }, c);
         *known.entry(key).or_insert_with(|| {
-            let (lines, advance) = fonts.shape(files(i), c)?;
+            let own = face(i);
+            let (lines, advance) = fonts.shape(own, c)?;
+            let advance = advance + 1.6 * own.grow + own.gap;
             if lines.is_empty() {
                 return Some((usize::MAX, advance.max(0.2)));
             }
-            shapes.push(Shape::new(lines));
+            shapes.push(Shape::new(lines, own.grow));
             Some((shapes.len() - 1, advance))
         })
     };
     let mut advance = |s: &str, shapes: &mut Vec<Shape>| -> f32 {
-        s.chars().enumerate().filter_map(|(i, c)| find(i, c, shapes)).map(|g| g.1 + SPACING).sum()
+        s.chars().enumerate().filter_map(|(i, c)| find(i, c, shapes)).map(|g| g.1).sum()
     };
-    const SPACING: f32 = 0.02;
     let widths: HashMap<String, f32> =
         text.split_whitespace().map(|w| (w.to_string(), advance(w, &mut shapes))).collect();
     let lines = split(&text, most.clamp(1, ROWS), |l| {
@@ -376,7 +411,7 @@ pub fn build(text: &str, font: usize, most: usize, scramble: bool) -> Option<She
             if k != usize::MAX && places.len() < MOST {
                 places.push((k, [x, row as f32 * leading]));
             }
-            x += w + SPACING;
+            x += w;
         }
         // Centrage sur ce qui se voit, pas sur les blancs des bords.
         let left = places.get(from).map_or(0.0, |p| p.1[0] + shapes[p.0].min[0]);
@@ -497,7 +532,7 @@ mod tests {
 
     #[test]
     fn distances_are_exact_and_hidden_edges_vanish() {
-        let s = Shape::new(squares());
+        let s = Shape::new(squares(), 0.0);
         assert_eq!((s.min, s.max), ([0.0, 0.0], [1.5, 1.0]));
         let (scale, w, h) = (64.0, 114, 82);
         let f = s.field(w, h, scale);
@@ -543,8 +578,8 @@ mod tests {
         assert!(build("\u{0}\u{7}", 0, 3, false).is_none());
         let many = build(&"mot ".repeat(60), 0, 3, false).unwrap();
         assert!(many.glyphs.len() <= MOST);
-        for (font, (name, _)) in FONTS.iter().enumerate() {
-            assert!(build("Été 東京", font, 3, false).is_some(), "{name}");
+        for (font, face) in FONTS.iter().enumerate() {
+            assert!(build("Été 東京", font, 3, false).is_some(), "{}", face.name);
         }
     }
 
@@ -553,7 +588,7 @@ mod tests {
     #[ignore = "produit des images"]
     fn letters_in_pictures() {
         let Some(out) = std::env::var_os("M36_SORTIE").map(PathBuf::from) else { return };
-        for (font, (name, _)) in FONTS.iter().enumerate() {
+        for (font, Face { name, .. }) in FONTS.iter().enumerate() {
             let at = std::time::Instant::now();
             let s = build("Rythme Été", font, 3, false).unwrap();
             println!("{name} : {} ms, {:?}, {} lignes", at.elapsed().as_millis(), s.size, s.lines);
@@ -571,10 +606,11 @@ mod tests {
     fn fields_have_no_seam() {
         let mut fonts = Library::new();
         let mut wrong = Vec::new();
-        for (name, files) in FONTS.iter().take(MIXED) {
+        for face in FONTS.iter().filter(|f| !f.files.is_empty()) {
+            let name = face.name;
             for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZÉÈÀÇ0123456789@&?!aeglmrst".chars() {
-                let Some((lines, _)) = fonts.shape(files, c) else { continue };
-                let (shape, scale) = (Shape::new(lines), 96.0);
+                let Some((lines, _)) = fonts.shape(face, c) else { continue };
+                let (shape, scale) = (Shape::new(lines, face.grow), 96.0);
                 let [w, h] =
                     [0, 1].map(|k| ((shape.max[k] - shape.min[k] + 2.0 * PAD) * scale).ceil() as usize);
                 let f = shape.field(w, h, scale);

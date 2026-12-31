@@ -33,6 +33,10 @@ pub const FPS: &str = "Au-delà de 60, le mouvement est un peu plus fluide sur u
 pub const BEATS: &str = "« Au rythme » change d'image toutes les seize frappes suivies, ou à chaque drop si c'est lui qui est suivi.";
 pub const SCRATCH: &str = "Attrapez le disque avec la souris ou le doigt : la musique suit votre main, en avant, en arrière ou à l'arrêt. Lâchez-le : le moteur le relance.\n\nClic droit, touche Maj ou second doigt coupent le son, comme le fader d'une table de mixage. Dix secondes de musique restent en mémoire pour revenir en arrière.";
 
+pub const HOLD: &str =
+    "Tenez le disque et faites-le tourner. Clic droit, Maj ou second doigt : couper le son";
+pub const FADER: &str = "Le témoin du fader : à droite le son passe, à gauche il est coupé.";
+
 /// Ce que fait le fader pendant un scratch.
 pub fn fader(style: Style) -> &'static str {
     match style {
@@ -47,11 +51,12 @@ pub const PULSE: &str = "Chaque voyant bat avec sa source dans le titre en cours
 pub const STYLE: &str = "Une musique électronique vit de ses basses et de ses drops, un orchestre de ses crescendos : les réactions sont dosées en conséquence.\n\nLe genre inscrit dans le fichier compte d'abord. Sans lui, le style se devine au son, juste environ deux fois sur trois ; choisissez-le ici s'il se trompe.";
 pub const REACT: &str = "Pendant une montée, tout accélère et se colore. Au drop, l'énergie éclate. Pendant une pause, l'image se calme.\n\nL'éventail de cartes du diaporama garde son calme.";
 pub const VOICE: &str = "Coché : le chant et la parole n'agissent pas sur les animations, seuls les instruments comptent. La séparation est approchée : elle s'appuie sur la justesse et la place de la voix au centre du son.\n\nDécoché : la voix compte comme un instrument.";
-pub const TEXT: &str = "Vos mots s'affichent par-dessus n'importe quelle animation et ne bougent que sur les basses. Dans une photo du diaporama, ils passent derrière le personnage.\n\nRaccourci : la touche T.";
+pub const TEXT: &str = "Vos mots s'affichent par-dessus n'importe quelle animation et ne bougent que sur les basses. Dans une photo du diaporama, ils peuvent passer derrière le personnage ou derrière l'image.\n\nRaccourci : la touche T.";
 pub const RANKS: &str = "Le titre prend la couleur de sa qualité, dans la bibliothèque, la file et le lecteur.\n\nUn album, un artiste, un genre ou une année dont tous les titres ont la même qualité porte aussi un liseré de cette couleur. Sans liseré, les qualités sont mélangées.";
 pub const TICKS: &str = "En automatique, seuls les effets cochés passent à l'écran. Un effet ne revient pas tant que beaucoup d'autres attendent leur tour, et une image du diaporama ne revient jamais avec celui de son dernier passage.\n\nCliquer sur le nom d'un effet le garde seul à l'écran.";
 pub const TEXT_WHEN: &str = "À chaque image : un mot arrive avec chaque photo du diaporama ; un mot seul revient à toutes.\n\nToujours là : le mot reste, et change au rythme des basses s'il y en a plusieurs.\n\nAu hasard : un mot surgit sur une basse, reste quelques mesures, puis s'en va.";
-pub const TEXT_BEHIND: &str = "Le personnage est détouré et cache une partie du mot, comme s'il se tenait devant. Le mot cherche seul la place où il reste lisible.";
+pub const TEXT_BEHIND: &str = "Devant : le mot est posé sur la photo.\n\nDerrière le personnage : il est détouré et cache une partie du mot, comme s'il se tenait devant. Le mot cherche seul la place où il reste lisible.\n\nDerrière l'image : la photo rétrécit, et le mot dépasse de derrière elle, en haut, en bas ou de chaque côté selon la place choisie.";
+pub const TEXT_INVERT: &str = "Chaque point du mot prend la couleur contraire de l'image à cet endroit, photo ou animation : il ressort sur le clair comme sur le sombre. Seul dans « Texte », le mot garde les couleurs de l'animation.";
 pub const MIX_TEMPO: &str = "Vitesse de la platine, en pourcentage. « Caler le tempo » la règle pour que deux titres battent ensemble.";
 pub const MIX_EQ: &str = "Coupe ou renforce cette partie du son. Pour un mélange propre, baissez les graves d'une platine avant de monter l'autre.";
 pub const MIX_FILTER: &str = "À gauche, passe-bas : seuls les graves restent, le son s'étouffe. À droite, passe-haut : les graves disparaissent.";

@@ -168,6 +168,13 @@ impl Engine {
         let (caption, spare) = if base.options.text.text.on && !own {
             *animated = true;
             letter(words, &mut stage, base, rect, ui.ctx())
+        } else if let Some(l) = words.unframe(base.real)
+            && let Some(d) = photo(&mut stage)
+        {
+            // La photo réduite reprend sa taille.
+            *animated = true;
+            d.shader.words = Some(Box::new(l));
+            (None, None)
         } else {
             *words = Words::default();
             (None, None)
@@ -219,6 +226,13 @@ impl Engine {
         } else {
             0.0
         };
+        let mut before = before;
+        // Une photo réduite le reste tant qu'elle s'efface.
+        if let Some(d) = before.as_mut().and_then(|(s, ..)| photo(s))
+            && let Some(l) = words.last_behind()
+        {
+            d.shader.words = Some(Box::new(l));
+        }
         let (old_stage, old_overs) = before.map_or((None, Vec::new()), |(s, o, _)| (Some(s), o));
         let old_stage = old_stage.filter(|s| !s.layers.is_empty());
         let grade = old_stage.as_ref().map_or(stage.motion, |o| o.motion.mix(stage.motion, t));
@@ -255,6 +269,14 @@ impl Engine {
     }
 }
 
+/// La photo du diaporama qui occupe le fond de la scène, hors des jeux.
+fn photo(stage: &mut Stage) -> Option<&mut Draw> {
+    let own = |l: &&mut Draw| {
+        l.shader.turn.is_some() && crate::slideshow::play(usize::from(l.shader.key.part)).is_none()
+    };
+    stage.layers.first_mut().filter(own)
+}
+
 /// Avance les mots d'une image. Dans le diaporama, le mot est confié à la photo ; ailleurs, il se pose
 /// sur l'écran. Rend aussi le shader à préparer pour la photo.
 fn letter(
@@ -273,8 +295,25 @@ fn letter(
     }
     let ppp = ctx.pixels_per_point();
     let ratio = (rect.width() / rect.height().max(1.0)).max(0.1);
+    let turn = stage.layers.iter().find_map(|l| l.shader.turn);
+    if s.text.back
+        && let Some(d) = photo(stage)
+    {
+        let l = words.step(s, base, turn, Use::Back);
+        if let Some(photos) = &d.shader.photos {
+            let l = words.behind_photo(l, s, &photos.now, ratio, base.real);
+            d.shader.words = l.map(Box::new);
+        }
+        return (None, words.warm(Use::Back));
+    }
+    if let Some(l) = words.unframe(base.real)
+        && let Some(d) = photo(stage)
+    {
+        // La photo reprend sa taille avant de recevoir le mot.
+        d.shader.words = Some(Box::new(l));
+        return (None, None);
+    }
     let photo = stage.layers.iter_mut().find(|l| l.shader.turn.is_some());
-    let turn = photo.as_ref().and_then(|l| l.shader.turn);
     let carried = photo.filter(|l| crate::slideshow::carries(l.shader.key.part));
     let usage = if carried.is_some() { Use::Photo } else { Use::Over };
     let shown = words.step(s, base, turn, usage);

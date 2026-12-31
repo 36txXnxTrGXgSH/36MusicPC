@@ -283,17 +283,17 @@ impl Gestures {
         });
         add("F3 : fin du contrôle", key(Key::F3, none), |a| !a.vue.control);
         add("bouton Variantes et couleurs", click(359.0, 741.0), |a| a.looks_open);
-        add("choisir un effet dans un rayon", [click(1084.0, 184.0), click(779.0, 217.0)].concat(), |a| {
+        add("choisir un effet dans un rayon", [click(1296.0, 184.0), click(822.0, 245.0)].concat(), |a| {
             a.look("diaporama").variant == 13
         });
-        add("décocher un effet : il quitte l'automatique, l'effet choisi reste", click(942.0, 216.0), |a| {
+        add("décocher un effet : il quitte l'automatique, l'effet choisi reste", click(881.0, 244.0), |a| {
             let l = a.look("diaporama");
             l.flipped.len() == 1 && l.variant == 13
         });
-        add("le cocher de nouveau", click(942.0, 216.0), |a| a.look("diaporama").flipped.is_empty());
-        add("choisir des couleurs", click(826.0, 427.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
-        add("ajouter du texte", click(728.0, 612.0), |a| a.config.ui.text.on);
-        add("écrire deux mots", [click(800.0, 650.0), text("Minuit, taT")].concat(), |a| {
+        add("le cocher de nouveau", click(881.0, 244.0), |a| a.look("diaporama").flipped.is_empty());
+        add("choisir des couleurs", click(873.0, 454.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
+        add("ajouter du texte", click(775.0, 640.0), |a| a.config.ui.text.on);
+        add("écrire deux mots", [click(834.0, 682.0), text("Minuit, taT")].concat(), |a| {
             m36_visuals::text::parse(&a.config.ui.text.words) == ["Minuit", "taT"]
         });
         // Une lettre tapée dans un champ n'est pas un raccourci.
@@ -579,6 +579,9 @@ impl Gestures {
             [click(RECORD.x, RECORD.y + 90.0), click(RECORD.x, RECORD.y + 90.0), rest(30)].concat(),
             |a| !a.fullscreen && a.view == View::Visual,
         );
+        push("vinyle : au survol, un bouton dit ce qu'il fait", nothing, hover(779.0, 26.0), |a| {
+            a.config.ui.scratch_style == Style::Free
+        });
         push("vinyle : style Transform", nothing, click(779.0, 26.0), |a| {
             a.config.ui.scratch_style == Style::Transform
         });

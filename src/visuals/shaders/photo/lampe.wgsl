@@ -1,0 +1,13 @@
+// « Lampe torche » : l'image devient un relief éclairé de près. La lampe suit la souris, ou cherche seule ;
+// les ombres s'allongent à l'opposé, et son rond grandit avec le volume.
+fn height_(uv: vec2f, l: f32, v: View) -> f32 { let at = place(uv, u.photo.x, v.zoom, v.shift); return luma(textureSampleLevel(now, smp, at.q, l).rgb); }
+fn effect(v: View) -> vec3f {
+  let f = v.force; let r2 = vec2f(ratio(), 1.0); let lamp = vec2f(u.side.x, u.side.y) + (vec2f(noise(vec2f(u.time * 2.3, 1.0)), noise(vec2f(u.time * 2.1, 7.0))) - 0.5) * 0.020; let q = (v.uv - lamp) * r2; let d = length(q); let dir = q / max(d, 1e-3); let dark = 1.0 - turn_off(); let c = scene_(v);
+  // Relief tiré des clairs et des sombres, à deux échelles, et du contour du sujet.
+  let at = place(v.uv, u.photo.x, v.zoom, v.shift); let l0 = lod(vec2f(textureDimensions(now)), at.k); let e1 = 2.2 / u.size.y; let e2 = 11.0 / u.size.y; let k1 = l0 + 1.0; let k2 = l0 + 3.4; var g = vec2f(height_(v.uv + vec2f(e1 / ratio(), 0.0), k1, v) - height_(v.uv - vec2f(e1 / ratio(), 0.0), k1, v), height_(v.uv + vec2f(0.0, e1), k1, v) - height_(v.uv - vec2f(0.0, e1), k1, v)) * 1.5;
+  g += vec2f(height_(v.uv + vec2f(e2 / ratio(), 0.0), k2, v) - height_(v.uv - vec2f(e2 / ratio(), 0.0), k2, v), height_(v.uv + vec2f(0.0, e2), k2, v) - height_(v.uv - vec2f(0.0, e2), k2, v)) * 1.5; let n = normalize(vec3f(-g * 2.6, 0.55)); let up_ = 0.20 + 0.05 * u.beat; let to = normalize(vec3f(-q, up_)); let near = max(dot(n, to), 0.0); let shine = pow(max(dot(n, normalize(to + vec3f(0.0, 0.0, 1.0))), 0.0), 34.0);
+  // Ombre portée du sujet, de l'autre côté de la lampe.
+  var shade = 0.0; if (u.subject.z > 0.5) { let here = inside(contour(at)); if (here < 1.0) { for (var i = 1; i < 11; i++) { let s = v.uv - dir * f32(i) * 0.013 * (0.4 + d * 1.4) / r2; let to_lamp = length((s - lamp) * r2); if (to_lamp > d) { break; } let w = contour(place(s, u.photo.x, v.zoom, v.shift)); shade = max(shade, inside(w) * (1.0 - f32(i) / 12.0)); } shade *= (1.0 - here) * smoothstep(0.02, 0.16, d); } }
+  let r = 0.24 + 0.15 * u.energy * f + 0.06 * u.bass * f; let s = spot(d - r, 0.13); let hot = exp(-d * d / (r * r) * 1.7); let flick = 0.95 + 0.05 * noise(vec2f(u.time * 11.0, 3.0)) - 0.35 * step(0.985, hash(vec2f(floor(u.time * 14.0), 5.0))); let warm = vec3f(1.0, 0.90, 0.72); let ring_ = 1.0 + 0.10 * cos(d / r * 11.0) * smoothstep(1.1, 0.4, d / r);
+  let light = warm * (s.x * 0.65 + hot * 0.95 + s.y * 0.8) * (0.30 + 1.05 * near) * (1.0 - 0.78 * shade) * flick * ring_ * dark; return lit(c + 0.012, light * 1.15) + warm * shine * hot * 0.26 * luma(c + 0.1) * dark + dim(c, 0.050) + warm * motes(v.uv * r2, 13.0) * hot * 0.20 * dark;
+}

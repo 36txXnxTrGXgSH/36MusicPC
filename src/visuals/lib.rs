@@ -145,6 +145,8 @@ pub struct Frame<'a> {
     pub backdrop: bool,
     pub path: Path,
     pub hand: Hand,
+    /// Souris qui bouge sur l'animation, de 0 à 1 dans chaque sens.
+    pub pointer: Option<egui::Vec2>,
 }
 
 /// Chemin d'une couche dans un monde 3D : il avance plus vite sur une musique vive.
@@ -271,6 +273,8 @@ pub fn registry() -> Vec<Box<dyn Visualizer>> {
         Box::new(ShaderVisual::new(Kind::Gazers)),
         Box::new(ShaderVisual::new(Kind::Train)),
         Box::new(ShaderVisual::new(Kind::Shore)),
+        Box::new(ShaderVisual::new(Kind::Cel)),
+        Box::new(ShaderVisual::new(Kind::Stage)),
         Box::new(ShaderVisual::new(Kind::Terrain)),
         Box::new(ShaderVisual::new(Kind::City)),
         Box::new(ShaderVisual::new(Kind::Tunnel)),
@@ -366,7 +370,7 @@ mod tests {
     #[test]
     fn the_readme_counts_what_exists() {
         let all = registry();
-        let variants: usize = all.iter().map(|v| v.variants().len()).sum();
+        let variants: usize = all.iter().map(|v| v.variants().iter().filter(|n| !n.is_empty()).count()).sum();
         let effects = crate::text::EFFECTS.len();
         let read = |name: &str| {
             std::fs::read_to_string(std::path::Path::new("../..").join(name)).unwrap().replace("**", "")

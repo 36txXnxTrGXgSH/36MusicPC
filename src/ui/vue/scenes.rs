@@ -280,7 +280,12 @@ impl App {
         if names.is_empty() {
             return;
         }
-        let next = (first.variant as isize + step).rem_euclid(names.len() as isize) as usize;
+        let count = names.len() as isize;
+        let mut next = (first.variant as isize + step).rem_euclid(count) as usize;
+        // Un nom vide est la place d'une variante retirée.
+        while names[next].is_empty() {
+            next = (next as isize + step.signum()).rem_euclid(count) as usize;
+        }
         self.set_variant(next);
         self.hint(names[next]);
     }

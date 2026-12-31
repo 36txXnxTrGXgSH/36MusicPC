@@ -15,8 +15,9 @@ use m36_visuals::text;
 pub const LAST: &str = "Gardez au moins un effet coché";
 
 /// Couleurs proposées pour un mot posé sur une autre animation.
-const COLORS: [(VisualColors, &str); 4] = [
+const COLORS: [(VisualColors, &str); 5] = [
     (VisualColors::Theme, "De l'animation"),
+    (VisualColors::Invert, "Inversées de l'image"),
     (VisualColors::Image, "De la pochette"),
     (VisualColors::Key, "De la tonalité"),
     (VisualColors::Rainbow, "Arc-en-ciel"),
@@ -28,6 +29,13 @@ const PLACES: [(TextPlace, &str); 4] = [
     (TextPlace::Middle, "Au milieu"),
     (TextPlace::Bottom, "En bas"),
 ];
+
+/// Largeur des noms de rayons, au plus.
+const SHELVES_WIDE: f32 = 600.0;
+
+/// Où passe le mot dans une photo : derrière le sujet, derrière l'image, et le nom du choix.
+const DEPTHS: [(bool, bool, &str); 3] =
+    [(false, false, "Devant"), (true, false, "Derrière le personnage"), (true, true, "Derrière l'image")];
 
 /// Effets d'une animation et choix automatique parmi eux.
 pub struct Effects<'a> {
@@ -117,17 +125,21 @@ pub fn shelves(
     // L'effet a changé ailleurs, au clavier par exemple : son rayon s'ouvre.
     let kept: Option<(usize, usize)> = ui.data(|d| d.get_temp(key));
     let mut shelf = kept.filter(|k| k.0 == chosen).map_or(own, |k| k.1);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 14.0;
-        for (i, (name, _)) in all.iter().enumerate() {
-            let on = shelf == i;
-            let text = egui::RichText::new(*name).color(if on { t.primary } else { t.text_dim });
-            if ui.add(egui::Button::new(text).frame(false)).clicked() {
-                shelf = i;
+    // La marge laisse les noms à gauche de la barre de défilement.
+    let edge = egui::Margin { right: 16, ..Default::default() };
+    egui::Frame::new().inner_margin(edge).show(ui, |ui| {
+        // Sur deux lignes s'il le faut : le panneau laisse voir l'animation qu'il règle.
+        ui.set_max_width(SHELVES_WIDE);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(14.0, 2.0);
+            for (i, (name, _)) in all.iter().enumerate() {
+                let on = shelf == i;
+                let text = egui::RichText::new(*name).color(if on { t.primary } else { t.text_dim });
+                if ui.add(egui::Button::new(text).frame(false)).clicked() {
+                    shelf = i;
+                }
             }
-        }
-        // Le dernier nom reste à gauche de la barre de défilement.
-        ui.allocate_space(vec2(0.0, 1.0));
+        });
     });
     let which = all[shelf.min(all.len() - 1)].1;
     let mut fine = true;
@@ -210,8 +222,15 @@ impl App {
             });
             ui.end_row();
             if slides {
-                ui.label("");
-                ui.checkbox(&mut c.behind, "Derrière le personnage").on_hover_text(help::TEXT_BEHIND);
+                help::label(ui, t, "Profondeur", help::TEXT_BEHIND);
+                ui.horizontal(|ui| {
+                    for (behind, back, name) in DEPTHS {
+                        let on = (c.back, c.behind || c.back) == (back, behind);
+                        if ui.selectable_label(on, name).clicked() {
+                            (c.behind, c.back) = (behind, back);
+                        }
+                    }
+                });
                 ui.end_row();
             }
             ui.label("Taille");
@@ -219,13 +238,13 @@ impl App {
             ui.end_row();
             ui.label("Police");
             ui.horizontal(|ui| {
-                let shown = c.font.and_then(|i| text::FONTS.get(i)).map_or("Celle de l'effet", |f| f.0);
+                let shown = c.font.and_then(|i| text::FONTS.get(i)).map_or("Celle de l'effet", |f| f.name);
                 ComboBox::from_id_salt("police des mots").selected_text(shown).width(150.0).show_ui(
                     ui,
                     |ui| {
                         ui.selectable_value(&mut c.font, None, "Celle de l'effet");
                         for (i, f) in text::FONTS.iter().enumerate() {
-                            ui.selectable_value(&mut c.font, Some(i), f.0);
+                            ui.selectable_value(&mut c.font, Some(i), f.name);
                         }
                     },
                 );
@@ -273,7 +292,10 @@ fn words_colors(ui: &mut Ui, l: &mut VisualLook) {
             .width(190.0)
             .show_ui(ui, |ui| {
                 for (c, name) in COLORS {
-                    ui.selectable_value(&mut l.colors, c, name);
+                    let r = ui.selectable_value(&mut l.colors, c, name);
+                    if c == VisualColors::Invert {
+                        r.on_hover_text(help::TEXT_INVERT);
+                    }
                 }
                 for (name, c) in PRESETS {
                     if ui.selectable_label(preset.is_some_and(|p| p.0 == name), name).clicked() {

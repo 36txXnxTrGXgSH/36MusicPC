@@ -15,7 +15,7 @@ Trois sources d'images dans un shader :
 - Le pulse suit des frappes entendues, pas la grille du tempo. Source au choix (`Pulse`) : automatique, tempo, grosse caisse, caisse claire, batterie, charleston, basse, mélodie, accents, drops. « Automatique » choisit pour chaque passage la source la plus nette et la plus régulière, et suit les drops quand le morceau en est plein.
 - Un effet peut attendre un événement (`src/visuals/cue.rs`) : la prochaine frappe marquante est connue d'avance, `u.eye` en donne le numéro, le temps écoulé et le temps restant. `gap()` fixe l'écart permis entre deux événements d'un effet.
 - Un drop accélère le mouvement un instant. Le reste des réactions (montées, pauses, style, confiance du tempo) est dans `rythme.md`.
-- Un mot peut être imprimé dans la photo, derrière son sujet : `texte.md`.
+- Un mot peut être imprimé dans la photo, derrière son sujet, ou dépasser de derrière la photo entière : `texte.md`.
 - Les effets tirés des jeux montrent les vraies notes du morceau, calculées par `m36-jeux`.
 
 ## Effets à mise en scène
@@ -24,7 +24,7 @@ Trois sources d'images dans un shader :
 |---|---|
 | Éventail de cartes | à chaque événement, la vue passe à une autre carte, qui sort de la main ; les cartes ne tremblent ni ne battent, seul le halo autour de la carte choisie suit la musique |
 | Table de jeu | une carte s'approche, se pose au milieu du tapis et y reste environ cinq secondes. À la pose, un effet tiré au hasard parmi treize : brûlée, cœurs, poison, électrique, notes de musique, bulles d'alcool, lumière divine, enfer, ténèbres, plante, glace, pixels, galaxie (`poses.wgsl`). Aucune carte ne tremble ni ne bat |
-| Cercle d'incantation | dans une salle sombre, un cercle se trace au sol, un second au-dessus, puis rideaux de lumière, étincelles et éclairs ; un éclat, une silhouette, et l'image est là, un cercle debout derrière son sujet. Dessin et runes originaux |
+| Cercle d'incantation | un anneau se trace, des orbites basculent autour, la lumière monte et l'image se matérialise au milieu ; ensuite les anneaux tournent derrière son sujet, sur les passages du morceau. Dessin original |
 | Choc d'animé | arrêt à l'encre en deux tons, lignes de vitesse derrière le sujet, onde, fissures |
 | Grain de BD | aplats, trame de points qui gonfle à la frappe, trait d'encre |
 | Page de BD | les cases s'ouvrent une à une, la page tourne, la pleine page arrive en couleur |
@@ -38,13 +38,17 @@ Trois sources d'images dans un shader :
 | Peinture | croquis au crayon, puis quatre couches de touches de plus en plus fines, qui suivent les formes, jusqu'à la photo |
 | Vieux téléviseur | l'image passe à l'antenne d'un poste à tube : balayage, neige, changement de chaîne |
 | Mur de téléviseurs | la photo occupe tout le mur, puis chaque poste reprend une image du dossier |
-| Apesanteur | les photos flottent devant la grande vitre d'une station, la Terre derrière |
 | Planètes d'images | la photo enveloppe une planète, les autres images du dossier sont ses lunes |
-| Cinéma en plein air | la photo sur un grand écran, le soir, devant des amis assis dans l'herbe |
+| Tranches | l'image taillée en lames épaisses ; sur les passages elles s'écartent, chacune nette avec sa tranche et son ombre, puis se remettent en place |
+| Cinéma en plein air | la photo sur un grand écran, le soir, devant des voitures et des amis ; le faisceau du projecteur traverse l'air |
 | Fenêtre du train | la photo est le paysage, vu de la banquette ; un tunnel amène la suivante |
 | Mur d'affiches | les photos sont collées, se décollent et se recouvrent |
-| Marée | la photo est posée sur le sable, une vague la recouvre et laisse la suivante |
-| Jeu : Pistes, Cibles, Glisse, Tambour | la scène du jeu dans un paysage qui change en avançant ; l'image du moment devant ou au centre, celles du dossier sur les côtés |
+| Marée | la photo est posée sur le sable mouillé ; une vague arrive avec son épaisseur, sa mousse et son ombre, la recouvre et laisse la suivante |
+| Impact dessiné, Fumée au ralenti, Explosion dessinée, Traînées, Contours à la craie | procédés du dessin animé à la main : `trucages.md` |
+| Projecteurs, Trois couleurs, Lumière noire, Lampe torche, Persiennes, Rideau de scène, Nuit d'orage, Grotte, Musée | la lumière révèle l'image cachée dans le noir : `lumieres.md` |
+| Jeu : Pistes, Cibles, Glisse | la scène du jeu dans un paysage qui change en avançant ; l'image du moment devant ou au centre, celles du dossier sur les côtés. Dans « Glisse », une moto et son pilote, vus de dos, remplacent le palet |
+
+Retirés en 1.11 : « Profondeur 3D » (le relief était deviné d'après un contour automatique ; au moindre écart, le sujet se déchirait à l'écran), « Apesanteur » et « Jeu : Tambour ». Leur rang reste vide dans `STYLES`, pour que les choix enregistrés gardent leur sens.
 
 ## Tirage des effets
 
@@ -99,7 +103,6 @@ RTX 3080, qualité « Maximale », 28 décembre 2026. « Calcul » : temps de la
 | Contours néon |  | 0,17 / 0,42 | 2,5 % | 9,1 % | 28 |
 | Cercle |  | 0,19 / 0,45 | 2,7 % | 7,3 % | 42 |
 | Barres |  | 0,13 / 0,30 | 1,8 % | 9,0 % | 42 |
-| Profondeur 3D |  | 0,20 / 0,50 | 3,0 % | 9,8 % | 38 |
 | Glitch |  | 0,16 / 0,36 | 2,2 % | 8,6 % | 42 |
 | Mur de blocs 3D |  | 0,35 / 0,83 | 5,0 % | 8,2 % | 28 |
 | Kaléidoscope |  | 0,14 / 0,33 | 2,0 % | 8,1 % | 42 |
@@ -107,7 +110,6 @@ RTX 3080, qualité « Maximale », 28 décembre 2026. « Calcul » : temps de la
 | Reflet sur l'eau |  | 0,13 / 0,30 | 1,8 % | 8,9 % | 56 |
 | Mosaïque |  | 0,17 / 0,41 | 2,5 % | 7,2 % | 34 |
 | Éclatement |  | 0,31 / 0,75 | 4,5 % | 9,0 % | 56 |
-| Tranches |  | 0,14 / 0,32 | 1,9 % | 9,0 % | 49 |
 | Vitrail |  | 0,39 / 0,95 | 5,7 % | 9,3 % | 34 |
 | Fenêtres |  | 0,38 / 0,92 | 5,5 % | 9,6 % | 34 |
 | Forme vivante |  | 0,23 / 0,55 | 3,3 % | 8,2 % | 42 |
@@ -131,8 +133,6 @@ RTX 3080, qualité « Maximale », 28 décembre 2026. « Calcul » : temps de la
 | Séisme |  | 0,30 / 0,73 | 4,4 % | 7,9 % | 29 |
 | Jeu : Pistes | refait | 0,45 / 1,05 | 6,3 % | 9,1 % | 29 |
 | Jeu : Cibles | refait | 0,25 / 0,57 | 3,4 % | 7,7 % | 34 |
-| Jeu : Glisse | refait | 0,48 / 1,11 | 6,7 % | 9,4 % | 29 |
-| Jeu : Tambour | refait | 0,33 / 0,80 | 4,8 % | 9,7 % | 34 |
 | Buée sur le miroir | ajouté | 0,22 / 0,53 | 3,2 % | 9,8 % | 34 |
 | Miroir essuyé | ajouté | 0,37 / 0,86 | 5,2 % | 7,9 % | 29 |
 | Page tournée | ajouté | 0,10 / 0,23 | 1,4 % | 8,6 % | 42 |
@@ -145,12 +145,21 @@ Ajoutés dans la 1.8.0, mesurés le 30 décembre 2026 sur la carte seule :
 |---|---|---|
 | Vieux téléviseur | 0,34 / 0,85 | 5,1 % |
 | Mur de téléviseurs | 0,23 / 0,56 | 3,4 % |
-| Apesanteur | 0,44 / 1,01 | 6,1 % |
 | Planètes d'images | 0,33 / 0,92 | 5,5 % |
-| Cinéma en plein air | 0,30 / 0,86 | 5,2 % |
 | Fenêtre du train | 0,15 / 0,37 | 2,2 % |
 | Mur d'affiches | 0,24 / 0,48 | 2,9 % |
-| Marée | 0,24 / 0,57 | 3,4 % |
+
+Refaits ou ajoutés dans la 1.11.0, mesurés le 31 décembre 2026 sur la carte seule, version de contrôle :
+
+| Effet | Calcul, ms | Part |
+|---|---|---|
+| Tranches | 0,25 / 0,57 | 3,4 % |
+| Cinéma en plein air | 0,42 / 1,06 | 6,3 % |
+| Marée | 0,37 / 0,88 | 5,3 % |
+| Cercle d'incantation | 0,29 / 0,64 | 3,8 % |
+| Jeu : Glisse | 0,52 / 1,17 | 7,0 % |
+
+Les quatorze autres sont dans `trucages.md` et `lumieres.md` ; le plus lourd est « Fumée au ralenti », 1,52 ms.
 
 - Le pourcentage de la fenêtre varie d'environ deux points d'une mesure à l'autre, selon la fréquence de la carte et les autres programmes ouverts. Huit effets ont été repris pour cette raison. L'allègement met deux à trois secondes à se régler : un effet peut dépasser 10 % pendant ce temps.
 - « Images/s » compte une ou deux images de plus par seconde, dues à l'outil de mesure.

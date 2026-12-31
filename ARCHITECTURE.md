@@ -73,6 +73,8 @@ La position affichée vient du nombre d'échantillons **réellement joués**, co
 - **Voix filtrée, pas séparée.** Un séparateur de sources est un modèle d'IA lourd, exclu de l'application ; deux indices (centre du son, hauteur qui glisse) suffisent à l'écarter des animations.
 - **Réactions communes en une table** (`engine/react.rs`), au lieu d'un réglage dans chaque animation.
 - **Lettres en champs de distances** (`text/glyphs.rs`), tirées des polices de Windows par `skrifa`, seule crate ajoutée, déjà présente dans l'arbre d'egui.
+- **Dessin animé et lumières en fonctions pures.** Ni image gardée d'un passage à l'autre, ni simulation : la même seconde du même morceau redonne le même dessin, et revenir en arrière marche. Une fumée simulée coûterait deux textures d'état et ne ressemblerait pas à un dessin.
+- **Mot derrière la photo : deux passes, pas deux moteurs.** Le fond et le mot d'abord, puis l'effet du diaporama, inchangé, dans un rectangle de l'écran.
 - **Événements prévus d'avance.** La carte est connue : une carte posée, un choc ou une case de BD se prépare et tombe pile sur la frappe (`visuals/cue.rs`).
 - **Qualité maximale : seule la cadence baisse.** Une image du diaporama garde tous ses points et tous ses détails (`FULL`, `engine/pace.rs`).
 - **Transition depuis le dernier écran.** Au changement d'image, l'écran affiché est copié une fois : l'ancien effet n'est plus calculé pendant le passage au suivant.

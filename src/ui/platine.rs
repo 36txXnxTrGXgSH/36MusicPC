@@ -1,6 +1,7 @@
 //! La main sur le vinyle : la souris ou le doigt tient le disque, le son suit.
 
 use crate::app::App;
+use crate::help;
 use crate::theme::mix;
 use egui::{Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Stroke, Ui, pos2, vec2};
 use m36_core::audio::engine::Command as Engine;
@@ -198,6 +199,8 @@ impl App {
         let (at, click) = ui.input(|i| (i.pointer.interact_pos(), i.pointer.primary_clicked()));
         let free =
             |r: Rect| at.is_some_and(|x| r.contains(x) && ui.ctx().layer_id_at(x) == Some(ui.layer_id()));
+        // Sous la barre : ce que fait le bouton survolé, sinon le geste à faire la première fois.
+        let mut note = (!self.turntable.known).then_some(help::HOLD);
         for (i, style) in Style::ALL.into_iter().enumerate() {
             let r = Rect::from_min_size(bar.min + vec2(cell * i as f32, 0.0), vec2(cell, tall));
             let on = self.config.ui.scratch_style == style;
@@ -216,6 +219,7 @@ impl App {
                 fade(ink),
             );
             if hover {
+                note = Some(help::fader(style));
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 if click {
                     self.config.ui.scratch_style = style;
@@ -228,13 +232,14 @@ impl App {
             pos2(bar.right() - 14.0 - slot / 2.0 + 4.0, bar.center().y),
             vec2(slot - 24.0, 3.0),
         );
+        if !h.held && free(rail.expand2(vec2(10.0, 14.0))) {
+            note = Some(help::FADER);
+        }
         p.rect_filled(rail, 1.5, fade(Color32::from_white_alpha(60)));
         let x = rail.left() + rail.width() * h.fader.clamp(0.0, 1.0);
         let color = mix(Color32::from_gray(120), t.accent, h.fader.clamp(0.0, 1.0));
         p.rect_filled(Rect::from_center_size(pos2(x, bar.center().y), vec2(9.0, 18.0)), 3.0, fade(color));
-        if !self.turntable.known {
-            let text =
-                "Tenez le disque et faites-le tourner. Clic droit, Maj ou second doigt : couper le son";
+        if let Some(text) = note {
             let font = FontId::new(12.5, t.family());
             let line = ui.painter().layout_no_wrap(text.into(), font, fade(Color32::from_gray(235)));
             let at = pos2(rect.center().x - line.size().x / 2.0, bar.bottom() + 9.0);

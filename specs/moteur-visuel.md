@@ -445,3 +445,17 @@ Images comparées point par point avant et après : un niveau de couleur d'écar
 - **Diffusion** : les animations suivent le son avec le retard mesuré de l'appareil (`specs/audio.md`).
 
 Essais : 349 réussis, 133 gestes joués dans l'application, dont 8 dans le mini lecteur.
+
+## 19. Version 1.11.0 : dessin animé, lumières, texte refait
+
+- **Dessin animé** : onze procédés de l'animation 2D en fonctions pures (`trucages.wgsl`, `specs/trucages.md`), une animation à quatre scènes (`cel.wgsl`) et cinq effets du diaporama.
+- **Lumières de scène** : la lumière est un masque (`lumieres.wgsl`, `specs/lumieres.md`), une animation à cinq lieux (`scenes_lumiere.wgsl`) et neuf effets du diaporama.
+- **Diaporama** : « Tranches », « Marée », « Cinéma en plein air » et « Cercle d'incantation » refaits, moto et pilote dans « Glisse », trois effets retirés (`specs/diaporama.md`).
+- **Texte** : les vingt-huit effets repris avec relief, reflets, ombres et décor, dix-huit polices, couleurs inversées, mot derrière l'image (`specs/texte.md`). Cette dernière option ajoute une passe : le fond et le mot d'abord, la photo ensuite, dans un rectangle de l'écran (`split()` dans `gpu.rs` réunit les deux temps mesurés).
+- **Pinceau sur deux images** : seuls les personnages et la fumée sautent des images ; le décor et la caméra avancent à chacune.
+
+Aucune dépendance ajoutée. Tout est en Rust et en WGSL.
+
+Mémoire vidéo dans l'application (fenêtre de 1360 × 820, la liste des albums en occupe déjà 265 Mo) : 287 Mo avec une animation, 294 Mo avec un mot dessus, 282 Mo pour « Lumières de scène », 385 Mo après trois animations de suite, dont « Dessin animé ». Au calme, « Lumières de scène » : 28 images par seconde, 6 % de la carte, en qualité « Automatique ».
+
+Essais : 353 réussis, 134 gestes joués dans l'application.

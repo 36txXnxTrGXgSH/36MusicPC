@@ -145,6 +145,9 @@ fn earlier(uv: vec2f, zoom: f32) -> vec3f {
   let at = place(uv, u.photo.y, zoom, vec2f(0.0));
   return textureSampleLevel(before, smp, at.q, lod(vec2f(textureDimensions(before)), at.k)).rgb * step(max(abs(at.q.x - 0.5), abs(at.q.y - 0.5)), 0.5);
 }
+// Changement dans le noir : la lumière baisse, l'image change, la lumière revient.
+fn turn_off() -> f32 { if (u.look.w >= 1.0 || u.drift.w < 5.5) { return 0.0; } return smoothstep(0.0, 0.8, 1.0 - abs(u.look.w * 2.0 - 1.0)); }
+fn scene_(v: View) -> vec3f { if (u.look.w < 0.5 && u.drift.w > 5.5) { return earlier(v.uv, 1.12); } return shot(v, v.uv); }
 // L'effet n'est calculé qu'à un endroit du code : le shader reste petit et vite construit.
 @fragment fn fs(in: Out) -> @location(0) vec4f {
   let t = u.look.w; let e = t * t * (3.0 - 2.0 * t); let k = sin(t * 3.14159); let uv = in.uv;

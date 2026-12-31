@@ -1,6 +1,6 @@
 // Cercle d'incantation : dans une salle de pierre, un cercle se trace au sol, ses signes s'allument, la
-// lumière monte autour, puis l'image apparaît dedans : d'abord une ombre, enfin elle-même. Le cercle
-// tourne ensuite derrière elle, au son. Signes et dessin sont inventés.
+// lumière monte et se resserre. Une carte en sort, tourne, se pose debout au milieu du cercle, puis se
+// retourne en image. Le cercle reste à ses pieds, jamais par-dessus. Signes et dessin sont inventés.
 const WIDE = 1.55; const LENS = 1.25;
 fn gleam(c: vec3f) -> vec3f { return c / max(max(c.r, max(c.g, c.b)), 0.25); }
 fn stroke(p: vec2f, a: vec2f, b: vec2f) -> f32 { let e = b - a; let q = p - a; return length(q - e * clamp(dot(q, e) / dot(e, e), 0.0, 1.0)); }
@@ -62,67 +62,55 @@ fn curtain(ro: vec3f, rd: vec3f, r: f32, tall: f32, power: f32, bolts: f32, seed
   }
   return c;
 }
-// Où tombe à l'écran un point de l'image, depuis le milieu.
-fn seen_at(h: vec2f, zoom: f32, shift: vec2f) -> vec2f {
-  let r = ratio(); let a = u.photo.x; var p = (h - 0.5) * vec2f(1.0, r / a); if (a > r || a < r * 0.62) { p = (h - 0.5) * vec2f(a / r, 1.0); } return (p - shift) * zoom * vec2f(r, 1.0);
+// Le dos de la carte : notre propre dessin, or sur nuit.
+fn back_of(q: vec2f, half_: vec2f, f: f32, ink: vec3f) -> vec3f {
+  let gold = vec3f(1.0, 0.80, 0.44); let e = -box(q, half_, 0.0); let night = mix(vec3f(0.020, 0.026, 0.070), ink * 0.14, 0.45); let g = fract(q * 9.0) - 0.5; var c = night * (1.0 + 0.9 * smoothstep(0.10, 0.04, abs(abs(g.x) + abs(g.y) - 0.40))); let z = sigil(q / (min(half_.x, half_.y) * 0.80), f / half_.y, 1.0, u.time * 3.0); c += gold * z.x * 0.95 + mix(gold, ink, 0.5) * z.y * 0.50; let line_ = min(abs(e - 0.105) - 0.007, abs(e - 0.075) - 0.002); return mix(c, gold * (0.75 + 0.25 * noise(q * 30.0)), smoothstep(f, -f, line_));
 }
 fn effect(v: View) -> vec3f {
   let p = centre(v.uv); let stay = select(8.0, u.look.z / max(u.ahead.w, 0.001), u.ahead.w > 0.001);
   // Une image courte est invoquée plus vite.
-  let a = u.look.z * clamp(7.0 / max(stay, 1.0), 1.0, 2.6);
-  let draw = slip(0.15, 1.75, a); let power = slip(1.15, 2.55, a); let flash = exp(-pow((a - 2.75) / 0.26, 2.0)); let open = slip(2.45, 3.45, a); let lit = slip(2.95, 4.10, a); let calm = slip(3.3, 5.2, a);
-  let ink = mix(gleam(u.accent.rgb), vec3f(1.0), 0.10); let hot = mix(ink, vec3f(0.88, 0.95, 1.0), 0.35 + 0.45 * power * (1.0 - calm)); let beam = mix(gleam(u.second.rgb), vec3f(0.80, 0.92, 1.0), 0.62);
-  let pulse = 1.0 + (0.55 * u.bass + 0.25 * u.beat) * v.force * calm; let ro = vec3f(0.22 * sin(u.time * 0.13), 1.55, -4.2); let fw = normalize(vec3f(0.0, 0.95, 0.0) - ro); let ri = normalize(cross(vec3f(0.0, 1.0, 0.0), fw)); let up_ = cross(fw, ri); let rd = normalize(fw * LENS + ri * p.x - up_ * p.y);
+  let a = u.look.z * clamp(7.0 / max(stay, 1.0), 1.0, 2.6); let draw = slip(0.10, 1.45, a); let power = slip(0.95, 2.15, a); let flash = exp(-pow((a - 2.30) / 0.22, 2.0)); let born = slip(2.25, 2.60, a); let show_ = slip(3.55, 4.25, a); let calm = slip(3.6, 5.0, a);
+  let ink = mix(gleam(u.accent.rgb), vec3f(1.0), 0.10); let hot = mix(ink, vec3f(0.88, 0.95, 1.0), 0.35 + 0.45 * power * (1.0 - calm)); let beam = mix(gleam(u.second.rgb), vec3f(0.80, 0.92, 1.0), 0.62); let gold = vec3f(1.0, 0.80, 0.44); let pulse = 1.0 + (0.60 * u.bass + 0.30 * u.beat) * v.force * calm;
+  // La caméra s'approche quand l'image est là.
+  let near_ = slip(3.4, 5.2, a); let lens = mix(LENS, 1.52, near_); let ro = vec3f(0.30 * sin(u.time * 0.17) * (0.4 + 0.6 * near_), 1.55 - 0.12 * near_, -4.2); let fw = normalize(vec3f(0.0, 0.95 + 0.17 * near_, 0.0) - ro); let ri = normalize(cross(vec3f(0.0, 1.0, 0.0), fw)); let up_ = cross(fw, ri); let rd = normalize(fw * lens + ri * p.x - up_ * p.y);
   let s = -ro.y / min(rd.y, -0.001); let q = (ro + rd * s).xz; let r = length(q) / WIDE; let down = rd.y < -0.02;
-
-  // L'image, à sa place, et la largeur sur laquelle le voile s'est ouvert.
-  let zoom = 1.06 + 0.035 * slip(2.6, 12.0, a); let body = seen_at(heart(), zoom, v.shift * 0.4); let mid = select(0.0, body.x, u.subject.z > 0.5) * 0.8; let ragged = (fbm(vec2f(p.y * 5.0 + u.time * 1.9, 3.0 + sign(p.x - 0.01) * 4.0)) - 0.45) * 0.42 * sqrt(max(1.0 - open, 0.0)); let edge = abs(p.x - mid * (1.0 - open)) - open * (ratio() * 0.5 + abs(mid) + 0.12) + ragged + 0.05 * (1.0 - open); let fade = mix(0.17, 0.05, open); let mask = smoothstep(fade, -fade, edge) * step(2.45, a);
-  var c = vec3f(0.0);
-  if (mask < 1.0) {
-    let glow = draw * 0.35 + power * 1.3 + flash; var l = far(v.uv) * 0.05;
+  // La carte : un vrai panneau debout au centre, qui flotte et respire un peu.
+  let tall = min(1.08, 1.78 / u.photo.x); let half_ = vec2f(tall * u.photo.x, tall); let rim = 0.052; let whirl = (1.0 - slip(2.25, 3.65, a)); let yaw = 3.14159 * 5.0 * whirl * whirl + 0.090 * sin(u.time * 0.45) * calm + 0.030 * sin(u.subject.w * 1.5708) * calm * v.force; let mid = vec3f(0.0, tall + 0.34 + 0.035 * sin(u.time * 0.9) * calm + 0.020 * u.beat * calm * v.force + 0.30 * whirl, 0.0); let nx = vec3f(cos(yaw), 0.0, sin(yaw)); let nz = vec3f(-sin(yaw), 0.0, cos(yaw)); let grow = mix(0.30, 1.0, born);
+  let d = -dot(ro - mid, nz) / select(dot(rd, nz), 1e-4, abs(dot(rd, nz)) < 1e-4); let hit_ = ro + rd * d - mid; let at = vec2f(dot(hit_, nx), hit_.y) / grow; let foot_ = px() * d / lens; let edge = box(at, half_ + rim, 0.012) * grow; let thin = abs(dot(normalize(ro - mid), nz)); let card = smoothstep(foot_, -foot_, edge) * step(2.25, a) * step(0.0, d);
+  var c = vec3f(0.0); let glow = draw * 0.35 + power * 1.3 * (1.0 - 0.55 * calm) + flash;
+  if (card < 1.0) {
+    var l = far(v.uv) * 0.05;
     if (down && q.y < 7.0) {
-      // Dalles, éclairées par le cercle.
-      let slab = q / 0.82; let w = abs(fract(slab) - 0.5); let h = hash(floor(slab)); let foot = px() * s / LENS; let joint = smoothstep(0.500 - foot * 1.5 - 0.012, 0.500, max(w.x, w.y)); let grain = noise(q * 26.0) * 0.55 + noise(q * 71.0) * 0.45;
-      l = vec3f(0.060, 0.066, 0.085) * (0.45 + 0.35 * h + 0.55 * grain) * (1.0 - 0.75 * joint); l = l * (0.55 + (ink * 1.6 + beam * power * 2.0) * glow * exp(-max(r - 0.9, 0.0) * 1.7) * 1.6) * exp(-max(s - 4.0, 0.0) * 0.16);
-      // Le vent chasse la poussière hors du cercle.
-      if (power > 0.01) { let x = atan2(q.x, -q.y) / TAU + 0.5; l += beam * smoothstep(0.55, 0.95, reel(x * 26.0, r * 3.2 - u.time * 2.6, 26.0) * 0.65 + reel(x * 80.0, r * 7.0 - u.time * 4.4, 80.0) * 0.35) * smoothstep(0.7, 1.1, r) * exp(-max(r - 1.0, 0.0) * 1.3) * power * 0.40; }
+      // Dalles, éclairées par le cercle et par l'image.
+      let slab = q / 0.82; let w = abs(fract(slab) - 0.5); let h = hash(floor(slab)); let foot = px() * s / lens; let joint = smoothstep(0.500 - foot * 1.5 - 0.012, 0.500, max(w.x, w.y)); let grain = noise(q * 26.0) * 0.55 + noise(q * 71.0) * 0.45; l = vec3f(0.060, 0.066, 0.085) * (0.45 + 0.35 * h + 0.55 * grain) * (1.0 - 0.75 * joint); l = l * (0.55 + (ink * 1.6 + beam * power * 2.0) * glow * exp(-max(r - 0.9, 0.0) * 1.7) * 1.6) * exp(-max(s - 4.0, 0.0) * 0.16);
+      // Le sol poli renvoie le panneau.
+      if (show_ > 0.0) { let o = vec3f(q.x, 0.0, q.y); let rr = vec3f(rd.x, -rd.y, rd.z); let k = -dot(o - mid, nz) / select(dot(rr, nz), 1e-4, abs(dot(rr, nz)) < 1e-4); let m = o + rr * k - mid; let z = vec2f(dot(m, nx) + 0.02 * (noise(q * 14.0) - 0.5), m.y) / half_; if (k > 0.0 && max(abs(z.x), abs(z.y)) < 1.0) { let img = textureSampleLevel(now, smp, z * vec2f(0.5, -0.5) + 0.5, lod(vec2f(textureDimensions(now)), 0.4) + 2.5).rgb; l += img * 0.34 * show_ * (1.0 - 0.6 * joint) * exp(-k * 0.55) * (0.7 + 0.5 * grain); } }
+      if (power > 0.01) { let x = atan2(q.x, -q.y) / TAU + 0.5; l += beam * smoothstep(0.55, 0.95, reel(x * 26.0, r * 3.2 - u.time * 2.6, 26.0) * 0.65 + reel(x * 80.0, r * 7.0 - u.time * 4.4, 80.0) * 0.35) * smoothstep(0.7, 1.1, r) * exp(-max(r - 1.0, 0.0) * 1.3) * power * (1.0 - 0.8 * calm) * 0.40; }
     } else {
       // Au fond, des piliers et leurs arcs.
-      let d = (7.0 - ro.z) / max(rd.z, 0.05); let w = ro + rd * d; let x = (fract(w.x / 2.6 + 0.5) - 0.5) * 2.6; let pil = abs(abs(x) - 1.3); let arch = length(vec2f(x, max(w.y - 2.9, 0.0))) - 0.98; let wall = smoothstep(-0.02, 0.03, arch); let round_ = sqrt(max(1.0 - pow(min(pil / 0.32, 1.0), 2.0), 0.0));
-      let light = exp(-length(vec2f(w.x * 0.32, (w.y - 0.6) * 0.45))) * glow; l = vec3f(0.050, 0.055, 0.075) * wall * (0.35 + round_ * 0.9) * (0.62 + 0.38 * fbm(w.xy * vec2f(9.0, 5.0))) * (0.55 + (ink * 1.3 + beam * power * 2.2) * light * 3.4) + beam * light * 0.018 * (1.0 - wall);
+      let d2 = (7.0 - ro.z) / max(rd.z, 0.05); let w = ro + rd * d2; let x = (fract(w.x / 2.6 + 0.5) - 0.5) * 2.6; let pil = abs(abs(x) - 1.3); let arch = length(vec2f(x, max(w.y - 2.9, 0.0))) - 0.98; let wall = smoothstep(-0.02, 0.03, arch); let round_ = sqrt(max(1.0 - pow(min(pil / 0.32, 1.0), 2.0), 0.0)); let light = exp(-length(vec2f(w.x * 0.32, (w.y - 0.6) * 0.45))) * (glow + 0.35 * calm); l = vec3f(0.050, 0.055, 0.075) * wall * (0.35 + round_ * 0.9) * (0.62 + 0.38 * fbm(w.xy * vec2f(9.0, 5.0))) * (0.55 + (ink * 1.3 + beam * power * 2.2) * light * 3.4) + beam * light * 0.018 * (1.0 - wall);
     }
     c = l;
+    // Le cercle au sol, tout entier autour du panneau ; il continue de tourner et de battre.
+    if (down && r < 2.2) { let foot = px() * s / lens / WIDE * (0.6 + 0.35 / max(-rd.y, 0.12)); let z = sigil(q / WIDE, foot, draw, u.time * (1.0 + 2.0 * power * (1.0 - calm))); let wave_ = exp(-abs(r - since() * 0.9) * 16.0) * exp(-since() * 1.6) * calm; let say = 1.0 + 1.2 * loopband(atan2(q.y, q.x) / TAU) * v.force * calm; c += (hot * z.x * (0.95 + 0.75 * power) * say + ink * z.y * (0.75 + 0.9 * power)) * mix(1.0, 0.72, calm) * pulse + ink * wave_ * 0.7; c += beam * power * (1.0 - calm) * smoothstep(1.02, 0.80, r) * (0.10 + 0.55 * flash); }
+    // La moitié du voile qui se trouve derrière le panneau, et sa couronne de lumière.
+    c += mix(ink, gold, 0.4) * exp(-max(edge, 0.0) * 5.0) * born * (0.10 + 0.55 * (1.0 - calm) + 0.10 * u.bass * v.force) * step(0.0, edge);
   }
-  if (mask > 0.0) {
-    let at = place(v.uv, u.photo.x, zoom, v.shift * 0.4); let f = contour(at); let m = inside(f); var pic = at_now(at, v.uv); let back_ = mix(beam, vec3f(1.0), 0.45);
-    if (lit < 1.0) {
-      // D'abord une ombre dans la lumière ; sans sujet net, les clairs percent les premiers.
-      let ghost = select(back_ * (0.62 + 0.5 * luma(pic)), mix(back_ * 1.05, pic * 0.05 + ink * 0.10 * exp(f.x * 26.0), m), u.subject.z > 0.5); pic = mix(ghost, pic, lit) + back_ * exp(-abs(f.x) * 30.0) * u.subject.z * (1.0 - lit) * 0.55;
-    }
-    // Le même cercle, dressé derrière le sujet.
-    if (u.subject.z > 0.5 && m < 1.0 && lit > 0.0) {
-      let o = p - body; let n = vec2f(o.x / 0.94, o.y) / 0.47; let z = sigil(n, px() / 0.47, 1.0, u.time * 1.5 + 40.0); let away = (1.0 - m) * smoothstep(0.0, 0.012, f.x) * lit;
-      pic = pic * (1.0 - 0.38 * away * smoothstep(1.25, 0.70, length(n))) + (hot * z.x * 0.85 + ink * z.y * 0.55) * away * pulse;
-    }
-    c = mix(c, pic, mask);
+  // La lumière monte des deux grands anneaux, puis retombe et ne garde que ses étincelles.
+  let rise = power * (1.0 - 0.88 * calm); var veil = vec3f(0.0); if (rise > 0.01) { let bolts = slip(1.2, 1.9, a) * (1.0 - slip(2.6, 3.4, a)); let far_ = curtain(ro, rd, WIDE, 0.35 + 1.0 * power, rise, bolts, 1.0); let core_ = curtain(ro, rd, WIDE * 0.49, 0.5 + 1.9 * power, rise * (1.0 - calm), 0.0, 4.0); veil = beam * (far_.x * 0.42 + core_.x * 0.50) + mix(ink, vec3f(1.0), 0.45) * (far_.y + core_.y) * 0.85; }
+  if (card > 0.0) {
+    // Recto ou verso, puis un trait de lumière monte et découvre l'image.
+    let in_ = box(at, half_, 0.0); let front = dot(rd, nz) > 0.0; var face_ = back_of(vec2f(select(-at.x, at.x, front), at.y), half_ + rim, foot_ / grow, ink); let line_ = at.y - (show_ * 2.3 - 1.15) * half_.y; if (show_ > 0.0 && line_ < 0.0) { let img = textureSampleLevel(now, smp, at / half_ * vec2f(0.5, -0.5) + 0.5, lod(vec2f(textureDimensions(now)), 0.5 * d / lens / half_.y)).rgb; let bevel = mix(vec3f(0.42, 0.28, 0.10), vec3f(1.0, 0.86, 0.54), 0.5 + 0.5 * sin(in_ / rim * 7.0 + 0.6)) * (0.70 + 0.30 * noise(at * 26.0)) * (0.75 + 0.35 * at.y / half_.y + 0.4 * u.beat * calm * v.force); face_ = select(bevel, img, in_ < 0.0); let sh = at.x * 0.8 + at.y * 0.35 - (fract(u.time * 0.085) * 7.0 - 3.0); face_ += vec3f(1.0, 0.97, 0.88) * exp(-sh * sh * 26.0) * 0.09 * step(in_, 0.0); }
+    face_ *= 0.55 + 0.45 * thin; face_ += mix(beam, vec3f(1.0), 0.6) * exp(-abs(line_) * 14.0) * step(0.001, show_) * (1.0 - slip(3.95, 4.30, a)) * 1.1; face_ += gold * whirl * 0.35 + vec3f(1.0) * flash * 0.5; c = mix(c, face_, card);
   }
-  // Le bord du voile rayonne des deux côtés.
-  if (open < 1.0) { c += mix(beam, vec3f(1.0), 0.45) * exp(-abs(edge) * 11.0) * (1.0 - open) * step(2.45, a) * slip(2.45, 2.60, a) * 0.9; }
-  // Le cercle au sol ; une fois l'image là, il reste à ses pieds.
-  let there = mix(1.0, 0.52, calm);
-  if (down && r < 2.2) {
-    let foot = px() * s / LENS / WIDE * (0.6 + 0.35 / max(-rd.y, 0.12)); let z = sigil(q / WIDE, foot, draw, u.time * (1.0 + 2.0 * power * (1.0 - calm))); let wave_ = exp(-abs(r - since() * 0.9) * 16.0) * exp(-since() * 1.6) * calm;
-    let say = 1.0 + 1.2 * loopband(atan2(q.y, q.x) / TAU) * v.force * calm; c = c * (1.0 - 0.42 * calm * smoothstep(1.15, 0.6, r)) + (hot * z.x * (0.95 + 0.75 * power) * say + ink * z.y * (0.75 + 0.9 * power)) * there * pulse + ink * wave_ * 0.7;
-    c += beam * power * (1.0 - calm) * smoothstep(1.02, 0.80, r) * (0.10 + 0.55 * flash);
-  }
-  // Un second cercle tourne au-dessus.
-  let over = slip(0.95, 1.95, a) * (1.0 - slip(3.0, 3.8, a)); if (over > 0.0 && rd.y > 0.02) { let k = (2.30 - ro.y) / rd.y; let o = (ro + rd * k).xz / 1.12; if (dot(o, o) < 3.0) { let z = sigil(o, px() * k / LENS / 1.12 * (0.6 + 0.30 / max(rd.y, 0.10)), over, -u.time * 2.2); c += (hot * z.x * 1.1 + ink * z.y * 0.8) * over; } }
-  // La lumière monte des deux grands anneaux, puis du cœur.
-  let rise = power * (1.0 - 0.90 * calm); if (rise > 0.01) { let bolts = slip(1.5, 2.2, a) * (1.0 - slip(3.2, 4.0, a)); let far_ = curtain(ro, rd, WIDE, 0.35 + 1.0 * power, rise, bolts, 1.0); let near = curtain(ro, rd, WIDE * 0.49, 0.5 + 1.9 * power, rise, 0.0, 4.0); c += beam * (far_.x * 0.42 + near.x * 0.50) + mix(ink, vec3f(1.0), 0.45) * (far_.y + near.y) * 0.85; }
-  // Le cœur s'embrase juste avant l'apparition.
-  let core = exp(-abs(p.x) * (9.0 - 6.5 * slip(2.2, 2.8, a))) * smoothstep(0.62, 0.0, p.y - 0.28) * slip(1.7, 2.75, a) * (1.0 - slip(2.75, 3.6, a)); c += mix(beam, vec3f(1.0), 0.5) * (core * 0.90 + flash * 0.34);
-  // Fumée au ras du sol, le temps que tout retombe.
-  let mist = slip(2.6, 3.2, a) * (1.0 - slip(4.4, 7.0, a)) * smoothstep(0.02, 0.45, p.y); if (mist > 0.01) { let n = fbm(vec2f(p.x * 2.2 - sign(p.x) * a * 0.10, p.y * 4.0 + u.time * 0.12)); c = mix(c, mix(beam, vec3f(0.85, 0.88, 0.95), 0.5) * (0.35 + 0.55 * n), smoothstep(0.35, 0.80, n) * mist * 0.72); }
+  // De chant, la carte n'est plus qu'un trait d'or.
+  if (born > 0.0 && whirl > 0.0) { let e3 = ro + rd * (-dot(ro - mid, rd)) - mid; let w = length(e3.xz); c += gold * exp(-w * 60.0) * (1.0 - smoothstep(0.0, 0.22, thin)) * smoothstep(half_.y * grow + 0.08, half_.y * grow, abs(e3.y)) * 1.3; }
+  // Devant l'image posée, le voile s'efface : rien ne la recouvre.
+  c += veil * (1.0 - card * calm) * (1.0 - card * 0.55);
+  let over = slip(0.80, 1.60, a) * (1.0 - slip(2.4, 3.2, a)); if (over > 0.0 && rd.y > 0.02) { let k = (2.30 - ro.y) / rd.y; let o = (ro + rd * k).xz / 1.12; if (dot(o, o) < 3.0) { let z = sigil(o, px() * k / lens / 1.12 * (0.6 + 0.30 / max(rd.y, 0.10)), over, -u.time * 2.2); c += (hot * z.x * 1.1 + ink * z.y * 0.8) * over; } }
+  // La colonne : large, puis resserrée en un fil d'où naît la carte.
+  let core = exp(-abs(p.x) * mix(4.0, 26.0, slip(1.9, 2.5, a))) * smoothstep(0.62, 0.0, p.y - 0.28) * slip(1.4, 2.2, a) * (1.0 - slip(2.35, 3.1, a)); c += mix(beam, vec3f(1.0), 0.5) * (core * 0.95 + flash * 0.26);
+  let mist = slip(2.4, 3.0, a) * (1.0 - slip(4.2, 7.0, a)) * smoothstep(0.10, 0.48, p.y) * (1.0 - card); if (mist > 0.01) { let n = fbm(vec2f(p.x * 2.2 - sign(p.x) * a * 0.10, p.y * 4.0 + u.time * 0.12)); c = mix(c, mix(beam, vec3f(0.85, 0.88, 0.95), 0.5) * (0.35 + 0.55 * n), smoothstep(0.35, 0.80, n) * mist * 0.60); }
   // L'écran d'avant s'assombrit et laisse place à la salle.
   if (u.look.w < 1.0 && u.drift.w > 5.5) { let e = slip(0.0, 1.0, u.look.w); c = mix(earlier(v.uv, 1.12), c, e); }
   return c / (1.0 + max(luma(c) - 0.85, 0.0) * 0.55);

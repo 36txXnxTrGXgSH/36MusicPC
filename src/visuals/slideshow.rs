@@ -6,13 +6,14 @@ use super::deal::{Among, Deal, Memory, has, mark};
 use super::gpu::{self, Photos};
 use super::photo::{PILE, Photo, Pile, pair};
 use super::{Frame, Info, Visualizer, pictures};
-use egui::{Color32, FontId, Rect, Ui, vec2};
+use egui::{Color32, FontId, Rect, Ui, Vec2, vec2};
 use m36_analyse::Pulse;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
-/// La première entrée choisit pour chaque image ; les suivantes sont dans l'ordre du shader.
+/// La première entrée choisit pour chaque image ; les suivantes sont dans l'ordre du shader. Un nom vide
+/// est un effet retiré : sa place reste, car les réglages retiennent les rangs.
 pub const STYLES: [&str; gpu::EFFECTS + 1] = [
     "Automatique",
     "Mouvement simple",
@@ -21,7 +22,7 @@ pub const STYLES: [&str; gpu::EFFECTS + 1] = [
     "Contours néon",
     "Cercle",
     "Barres",
-    "Profondeur 3D",
+    "",
     "Glitch",
     "Mur de blocs 3D",
     "Kaléidoscope",
@@ -54,7 +55,7 @@ pub const STYLES: [&str; gpu::EFFECTS + 1] = [
     "Jeu : Pistes",
     "Jeu : Cibles",
     "Jeu : Glisse",
-    "Jeu : Tambour",
+    "",
     "Buée sur le miroir",
     "Miroir essuyé",
     "Page tournée",
@@ -62,24 +63,40 @@ pub const STYLES: [&str; gpu::EFFECTS + 1] = [
     "Peinture",
     "Vieux téléviseur",
     "Mur de téléviseurs",
-    "Apesanteur",
+    "",
     "Planètes d'images",
     "Cinéma en plein air",
     "Fenêtre du train",
     "Mur d'affiches",
     "Marée",
     "Cercle d'incantation",
+    "Impact dessiné",
+    "Fumée au ralenti",
+    "Explosion dessinée",
+    "Traînées",
+    "Contours à la craie",
+    "Projecteurs",
+    "Trois couleurs",
+    "Lumière noire",
+    "Lampe torche",
+    "Persiennes",
+    "Rideau de scène",
+    "Nuit d'orage",
+    "Grotte",
+    "Musée",
 ];
 /// Les effets, rangés pour le menu : titre du rayon, puis indices dans `STYLES`.
-pub const SHELVES: [(&str, &[usize]); 8] = [
-    ("Image entière", &[1, 7, 12, 25, 21, 8, 30, 11, 31, 26]),
+pub const SHELVES: [(&str, &[usize]); 10] = [
+    ("Image entière", &[1, 12, 25, 21, 8, 30, 11, 31, 26]),
     ("Manga et BD", &[32, 35, 36, 33, 34]),
+    ("Dessin animé", &[55, 56, 57, 58, 59]),
+    ("Lumières", &[60, 61, 62, 63, 64, 65, 66, 67]),
     ("Contours", &[2, 3, 4, 5, 6, 20, 18]),
     ("Matières", &[41, 42, 43, 44, 45]),
     ("Découpée", &[13, 14, 15, 16, 9, 10]),
     ("Décors", &[54, 46, 50, 51, 53]),
-    ("Plusieurs images", &[17, 19, 22, 23, 24, 29, 27, 28, 52, 47, 48, 49]),
-    ("Jeux", &[37, 38, 39, 40]),
+    ("Plusieurs images", &[17, 19, 22, 23, 24, 29, 27, 28, 52, 47, 49, 68]),
+    ("Jeux", &[37, 38, 39]),
 ];
 /// Images dont un effet se sert en plus de celle de l'écran : la suivante, les vignettes.
 const AFTER: u8 = 1;
@@ -87,27 +104,33 @@ const SMALL: u8 = 2;
 /// Rang du « Cinéma en plein air ».
 const OPEN_AIR: usize = 49;
 const NEEDS: [u8; gpu::EFFECTS] = [
-    0, 0, 0, 0, 0, 0, 0, AFTER, 0, AFTER, AFTER, 0, 0, AFTER, AFTER, AFTER, SMALL, AFTER, SMALL, 0, 0, SMALL,
-    SMALL, SMALL, AFTER, AFTER, SMALL, SMALL, SMALL, 0, 0, 0, 0, AFTER, 0, 0, SMALL, SMALL, SMALL, SMALL, 0,
-    0, AFTER, AFTER, 0, 0, SMALL, SMALL, SMALL, 0, 0, SMALL, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, AFTER, 0, AFTER, AFTER, 0, 0, AFTER, 0, AFTER, SMALL, AFTER, SMALL, 0, 0, SMALL,
+    SMALL, SMALL, AFTER, AFTER, SMALL, SMALL, SMALL, 0, 0, 0, 0, AFTER, 0, 0, SMALL, SMALL, SMALL, 0, 0, 0,
+    AFTER, AFTER, 0, 0, SMALL, 0, SMALL, 0, 0, SMALL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, SMALL,
 ];
 pub const PARTICLES: [&str; 6] = ["Aucune", "Poussière", "Neige", "Pluie", "Braises", "Lucioles"];
 pub const TRANSITIONS: [&str; 6] = ["Fondu", "Plongée", "Glitch", "Brûlure", "Balayage", "Spectre"];
 /// Effets qui ne valent que sur une image au sujet net, et ceux qui n'en veulent pas.
-const WITH: [usize; 4] = [1, 2, 6, 25];
+const WITH: [usize; 3] = [1, 2, 25];
 const WITHOUT: [usize; 7] = [3, 5, 8, 10, 11, 12, 19];
 /// Entrées du menu décochées d'office : trop simples, ou doublées par une version plus belle.
 const SPARE: [usize; 5] = [1, 8, 10, 30, 31];
 
+/// Vrai si cet effet du menu existe encore.
+pub fn kept(i: usize) -> bool {
+    STYLES.get(i).is_some_and(|n| !n.is_empty())
+}
+
 /// Effets cochés tant que l'auditeur n'a rien changé.
 pub fn usual() -> Among {
-    (1..STYLES.len()).filter(|i| !SPARE.contains(i)).fold(0, |m, i| m | 1 << i)
+    (1..STYLES.len()).filter(|i| kept(*i) && !SPARE.contains(i)).fold(0, |m, i| m | 1 << i)
 }
 
 /// Effets parmi lesquels tirer celui d'une image. `many` : le dossier a de quoi remplir les effets à
 /// plusieurs images ; une image sur trois en porte un.
 fn candidates(among: Among, outlined: bool, many: bool, turn: usize) -> Vec<usize> {
-    let ticked: Vec<usize> = (1..STYLES.len()).filter(|i| has(among, *i)).map(|i| i - 1).collect();
+    let all = (1..STYLES.len()).filter(|i| kept(*i));
+    let ticked: Vec<usize> = all.clone().filter(|i| has(among, *i)).map(|i| i - 1).collect();
     let small = |s: &usize| NEEDS[*s] & SMALL != 0;
     let fits = |s: &usize| {
         let wrong: &[usize] = if outlined { &WITHOUT } else { &WITH };
@@ -115,7 +138,7 @@ fn candidates(among: Among, outlined: bool, many: bool, turn: usize) -> Vec<usiz
     };
     let good: Vec<usize> = ticked.iter().copied().filter(fits).collect();
     let part: Vec<usize> = good.iter().copied().filter(|s| small(s) == (turn % 3 == 2)).collect();
-    [part, good, ticked].into_iter().find(|l| !l.is_empty()).unwrap_or_else(|| (0..gpu::EFFECTS).collect())
+    [part, good, ticked].into_iter().find(|l| !l.is_empty()).unwrap_or_else(|| all.map(|i| i - 1).collect())
 }
 
 /// Secondes entre deux événements d'un effet, au moins et au plus ; `own` : ceux déjà passés sur
@@ -129,9 +152,22 @@ fn gap(style: usize, own: f32) -> [f32; 2] {
         33 if own < 7.0 => [0.34, 0.7],
         33 => [2.0, 5.0],
         35 => [0.8, 4.0],
+        // Les lames s'écartent, restent ouvertes, se referment : le temps de les voir.
+        14 => [3.2, 5.8],
         // Un miroir essuyé le reste un moment ; une page se déchire par étapes.
         WIPED => [7.5, 12.0],
         TEAR => [1.7, 3.6],
+        54 => [1.6, 4.0],
+        // Une fumée ou une explosion se regarde jusqu'au bout.
+        SMOKE => [5.0, 8.0],
+        BLAST => [5.5, 9.0],
+        58 => [2.0, 5.0],
+        61 | 63 => [2.4, 5.5],
+        64 => [7.0, 11.0],
+        // Entre deux éclairs, le temps que l'œil perde l'image.
+        65 => [2.0, 5.0],
+        66 => [3.0, 6.0],
+        MUSEUM => [3.6, 6.5],
         _ => [1.15, 4.0],
     }
 }
@@ -157,28 +193,39 @@ const WIPED: usize = 41;
 const PAGE: usize = 42;
 const TEAR: usize = 43;
 const CIRCLE: usize = 53;
+const SMOKE: usize = 55;
+const BLAST: usize = 56;
+const LAMP: usize = 62;
+const MUSEUM: usize = 67;
 
 /// Durée d'un changement d'image pour les effets qui le mettent eux-mêmes en scène : leur décor
 /// continue, seule l'image change.
 fn relay(style: usize) -> Option<f32> {
     match style {
-        36..=39 => Some(2.6),
+        36..=38 => Some(2.6),
         40 | 41 => Some(2.4),
         PAGE => Some(1.5),
         TEAR => Some(1.9),
         44 => Some(1.2),
         // Un tunnel, une vague ou un coup de brosse le temps de changer.
         45 | 46 => Some(1.1),
-        47..=50 => Some(1.8),
-        51 | 52 => Some(2.2),
+        48..=50 => Some(1.8),
+        51 => Some(2.2),
+        // La grande vague, puis l'image que le sable prend en séchant.
+        52 => Some(5.0),
         // La salle prend la place de l'image d'avant, puis l'invocation commence.
         CIRCLE => Some(0.9),
+        SMOKE => Some(2.6),
+        BLAST => Some(2.4),
+        // Dans le noir, l'image change sans qu'on la voie partir.
+        59..=66 => Some(1.4),
+        MUSEUM => Some(2.0),
         _ => None,
     }
 }
 
 /// Vignettes qu'un jeu montre en ce moment, une par bit : en remplacer une se verrait.
-fn on_screen(play: Play, time: f64, travel: f64, turn: usize) -> u16 {
+fn on_screen(play: Play, time: f64, travel: f64) -> u16 {
     // Même tirage que dans les shaders : rang du panneau et côté de la route.
     let mark = |id: f64, side: f64| {
         let h = (id * 0.3125 + side * 0.22 + 0.5).rem_euclid(1.0);
@@ -198,21 +245,11 @@ fn on_screen(play: Play, time: f64, travel: f64, turn: usize) -> u16 {
             let run = side * (time * 0.10 + travel % 8192.0 * 0.02);
             (-3..=3).fold(m, |m, i| m | mark((run + f64::from(i) * 0.9).floor(), side))
         }),
-        // Les danseurs tirent leur carte au rang de l'image, l'un après l'autre.
-        Play::Drum => {
-            let of = |turn: usize| {
-                (0..3).fold(0, |m, k| {
-                    let id = f64::from(k) + (turn % 96) as f64 * 0.2;
-                    m | mark(id, -1.0) | mark(id, 1.0)
-                })
-            };
-            of(turn) | of(turn + 1)
-        }
     }
 }
 
 /// Effets où l'image de l'écran est trop petite, ou absente, pour porter un mot : il se pose dessus.
-const OVER: [u8; 11] = [4, 9, 16, 17, 18, 21, 23, 28, 33, 46, 48];
+const OVER: [u8; 12] = [4, 9, 16, 17, 18, 21, 23, 28, 33, 46, 48, MUSEUM as u8];
 
 /// Vrai si un mot peut être posé dans la photo même, derrière son sujet.
 pub(crate) fn carries(part: u8) -> bool {
@@ -221,7 +258,7 @@ pub(crate) fn carries(part: u8) -> bool {
 
 /// Jeu dont un effet reprend les notes.
 pub(crate) fn play(style: usize) -> Option<Play> {
-    [Play::Lanes, Play::Aim, Play::Glide, Play::Drum].get(style.checked_sub(36)?).copied()
+    [Play::Lanes, Play::Aim, Play::Glide].get(style.checked_sub(36)?).copied()
 }
 
 #[derive(Default)]
@@ -263,6 +300,8 @@ pub struct Slideshow {
     seamless: bool,
     notes: Notes,
     climate: Climate,
+    /// Où éclaire la lampe torche, de 0 à 1 dans chaque sens.
+    lamp: Vec2,
 }
 
 const FADE: f32 = 1.3;
@@ -349,6 +388,17 @@ impl Slideshow {
     }
 }
 
+/// La lampe torche suit la souris quand elle bouge sur l'image ; sinon, elle cherche toute seule.
+fn lamp(at: Vec2, f: &Frame<'_>) -> Vec2 {
+    let t = f.time as f32 * 0.31;
+    let alone = vec2(0.5 + 0.34 * (t * 1.13).sin(), 0.46 + 0.26 * (t * 1.71 + 0.8).sin());
+    if at == Vec2::ZERO {
+        return alone;
+    }
+    let (to, quick) = f.pointer.map_or((alone, 1.6), |p| (p, 9.0));
+    at + (to - at) * (1.0 - (-f.dt * quick).exp())
+}
+
 /// Effet posé : celui de l'auditeur, ou le choix automatique.
 fn posed(wanted: usize, auto: usize, outlined: bool) -> usize {
     match wanted.checked_sub(1).unwrap_or(auto) {
@@ -405,8 +455,8 @@ impl Visualizer for Slideshow {
             self.age > secs
         };
         // Un effet décoché laisse sa place aussitôt.
-        let (wanted, among) = (f.look.variant, f.look.among);
-        let ticked = |s: Option<usize>| s.filter(|s| wanted != 0 || has(among, s + 1));
+        let (wanted, among) = (if kept(f.look.variant) { f.look.variant } else { 0 }, f.look.among);
+        let ticked = |s: Option<usize>| s.filter(|s| kept(s + 1) && (wanted != 0 || has(among, s + 1)));
         (self.auto, self.plan) = (ticked(self.auto), ticked(self.plan));
         // L'effet de l'image suivante se prépare pendant celle-ci : le changement n'attend rien.
         let coming = self.ready.as_ref().map(|p| p.field.length > 0.0).map(|outlined| {
@@ -421,8 +471,7 @@ impl Visualizer for Slideshow {
             && let Some(p) = self.ready.take()
         {
             if let (Some(pile), Some(old)) = (&self.pile, &self.shown) {
-                let busy =
-                    self.last.and_then(play).map_or(0, |p| on_screen(p, f.time, f.path.travel, self.count));
+                let busy = self.last.and_then(play).map_or(0, |p| on_screen(p, f.time, f.path.travel));
                 let turn = |i: usize| (self.count + i) % PILE as usize;
                 let free = (0..PILE as usize).map(turn).find(|i| busy >> i & 1 == 0);
                 pile.renew(free.unwrap_or(turn(0)) as u32, old.clone());
@@ -455,7 +504,7 @@ impl Visualizer for Slideshow {
         if self.age == 0.0 {
             self.seamless = relay(style).is_some() && self.last == Some(style);
         }
-        let own = relay(style).filter(|_| self.seamless || matches!(style, PAGE | TEAR | CIRCLE));
+        let own = relay(style).filter(|_| self.seamless || matches!(style, PAGE | TEAR | CIRCLE | BLAST));
         self.last = Some(style);
         let step = if self.previous.is_some() { self.age / own.unwrap_or(FADE) } else { 1.0 };
         // Durée attendue de l'image, pour ce qui doit être fini avant la suivante.
@@ -475,7 +524,11 @@ impl Visualizer for Slideshow {
             self.pose = self.cards.draw(&all, &[self.pose]).unwrap_or(0);
         }
         self.own = cue[3];
-        let (notes, hand) = play(style).map(|p| self.notes.near(f, p)).unwrap_or_default();
+        let (notes, mut hand) = play(style).map(|p| self.notes.near(f, p)).unwrap_or_default();
+        if style == LAMP {
+            self.lamp = lamp(self.lamp, f);
+            hand = self.lamp.into();
+        }
         let mut sky = self.climate.step(f);
         // Le cinéma en plein air ne joue que la nuit tombée.
         if style == OPEN_AIR {
@@ -606,7 +659,9 @@ mod tests {
         // « Automatique » est à part.
         let mut seen: Vec<usize> = SHELVES.iter().flat_map(|s| s.1.iter().copied()).chain([0]).collect();
         seen.sort_unstable();
-        assert_eq!(seen, (0..STYLES.len()).collect::<Vec<_>>());
+        assert_eq!(seen, (0..STYLES.len()).filter(|i| kept(*i)).collect::<Vec<_>>());
+        // Une place retirée n'est plus proposée nulle part, ni cochée.
+        assert!(!usual_has_gone() && !kept(7) && !kept(40) && !kept(48) && kept(68));
         // Les deux derniers rayons réunissent les effets à vignettes, et eux seuls.
         for (i, (name, list)) in SHELVES.iter().enumerate() {
             assert!(list.iter().all(|v| (NEEDS[v - 1] & SMALL != 0) == (i + 2 >= SHELVES.len())), "{name}");
@@ -614,6 +669,10 @@ mod tests {
         for list in [&WITH[..], &WITHOUT] {
             assert!(list.iter().all(|s| *s < gpu::EFFECTS && NEEDS[*s] & SMALL == 0), "{list:?}");
         }
+    }
+
+    fn usual_has_gone() -> bool {
+        (1..STYLES.len()).any(|i| !kept(i) && has(usual(), i))
     }
 
     /// Un dossier d'images minuscules et de quoi le montrer.
@@ -683,12 +742,15 @@ mod tests {
         let seen = play(&mut s, &o, among, 12);
         assert!(seen.iter().all(|s| [24, 8, 27].contains(&s.1)), "{seen:?}");
         // Un effet qui veut un sujet sert quand même s'il est seul coché.
-        let seen = play(&mut s, &o, 1 << 7, 3);
-        assert!(seen.iter().all(|s| s.1 == 6), "{seen:?}");
+        let seen = play(&mut s, &o, 1 << 26, 3);
+        assert!(seen.iter().all(|s| s.1 == 25), "{seen:?}");
+        // Un effet retiré que d'anciens réglages cochent encore ne revient pas.
+        let seen = play(&mut s, &o, 1 << 7 | 1 << 40 | 1 << 48 | 1 << 25, 3);
+        assert!(seen.iter().all(|s| s.1 == 24), "{seen:?}");
         // Dans un petit dossier, les effets à plusieurs images laissent la place.
         assert!(candidates(usual(), true, false, 2).iter().all(|s| NEEDS[*s] & SMALL == 0));
         assert!(candidates(usual(), true, true, 2).iter().all(|s| NEEDS[*s] & SMALL != 0));
-        assert_eq!(candidates(0, true, true, 0).len(), gpu::EFFECTS);
+        assert_eq!(candidates(0, true, true, 0).len(), gpu::EFFECTS - 3);
     }
 
     /// Les cartes ne suivent jamais la musique ; seul le cercle du tapis le fait.
@@ -766,7 +828,7 @@ mod tests {
         let source = include_str!("gpu.rs");
         for (style, needs) in NEEDS.iter().enumerate() {
             let line = source.split(&format!("        {style} => wgsl!(\"photo/")).nth(1);
-            let name = line.map_or("maree.wgsl", |l| l.split('"').next().unwrap());
+            let name = line.map_or("simple.wgsl", |l| l.split('"').next().unwrap());
             let text = std::fs::read_to_string(dir.join(name)).unwrap();
             let uses = |words: &[&str]| words.iter().any(|w| text.contains(w));
             assert_eq!(needs & AFTER != 0, uses(&["coming(", "(after,", "next_sheet("]), "{name}");

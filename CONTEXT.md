@@ -4,7 +4,7 @@
 
 ## État
 
-Version 1.10.0, en ligne (la 1.9.0 n'a jamais été publiée seule). Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
+Version 1.11.0, en ligne depuis le 1er janvier 2027. Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
 
 ## Où toucher
 
@@ -30,6 +30,10 @@ Version 1.10.0, en ligne (la 1.9.0 n'a jamais été publiée seule). Licence pro
 | Ciel, train, plage, espace, téléviseur, affiches | `gazers`, `train` + `rail`, `shore` + `coast`, `orbit` + `earth`, `planets`, `tube` + `set`, `posters` + `wall` (`.wgsl`) ; personnages dans `people.wgsl` |
 | Lettres dessinées dans un shader | `src/visuals/letters.rs` et `letters.wgsl` ; `python outils/lettres.py "MOT"` prépare un mot |
 | Maison, buée, peinture | `house.wgsl`, `mist.wgsl`, `paint.wgsl` ; buée et miroir communs dans `steam.wgsl` et `photo/miroir.wgsl` |
+| Dessin animé (impacts, fumées, explosions) | fonctions dans `trucages.wgsl`, scènes dans `cel.wgsl`, effets dans `photo/` ; fiche des onze procédés dans `specs/trucages.md` |
+| Lumières de scène | `lumieres.wgsl` (masque, faisceaux), lieux dans `scenes_lumiere.wgsl`, effets dans `photo/` ; catalogue et idées dans `specs/lumieres.md` |
+| Qualité du rendu (ombres, lumière, étalonnage) | bilan des quatorze techniques et trois améliorations proposées, à ne pas commencer sans accord, dans `specs/rendu.md` |
+| Police d'un mot | une ligne dans `FONTS`, `src/visuals/text/glyphs.rs` ; matières communes dans `shaders/text/base.wgsl` |
 | Famille d'une animation | `Family` dans `src/visuals/lib.rs` ; `family:` dans une scène `.ron` |
 | Consommation, cadence, mise au repos | `engine/pace.rs` (paliers, images par seconde calées sur l'écran), `App::schedule`, `src/ui/usage.rs` (relevés), `src/ui/measure.rs` (`--mesure`), `App::breathe` et `watch_cover` dans `src/ui/vue/mod.rs` |
 | Nouvelle variante | un nom dans `Kind::variants()` et un `case` dans le shader ; réglages dans `src/ui/looks.rs` |

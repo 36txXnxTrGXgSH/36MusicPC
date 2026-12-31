@@ -16,7 +16,14 @@ pub(crate) enum Use {
     /// Par-dessus l'écran.
     Over = 1,
     Photo = 2,
+    /// Sous une photo réduite, qui sert aussi de fond.
+    Back = 3,
 }
+
+/// Ce qu'un mot trouve sous lui : un numéro, le contour d'un sujet, une image.
+pub(crate) type Under<'a> = (u64, Option<&'a wgpu::TextureView>, &'a wgpu::TextureView);
+/// À partir de ce numéro, l'image est une image de travail et non une photo.
+pub(crate) const SCREENS: u64 = 1 << 63;
 
 /// Format des photos sur la carte graphique.
 const PHOTO: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -33,7 +40,7 @@ impl Use {
 
     /// Usage et effet d'un shader de texte.
     pub fn of(part: u8) -> (Self, usize) {
-        let usage = [Self::Scene, Self::Over, Self::Photo][usize::from(part >> 6).min(2)];
+        let usage = [Self::Scene, Self::Over, Self::Photo, Self::Back][usize::from(part >> 6)];
         (usage, usize::from(part & 63).min(EFFECTS.len() - 1))
     }
 
@@ -43,6 +50,7 @@ impl Use {
             Self::Scene => ("fs", gpu::CANVAS, false),
             Self::Over => ("over", screen, true),
             Self::Photo => ("over", PHOTO, true),
+            Self::Back => ("back", gpu::CANVAS, false),
         }
     }
 }
@@ -104,6 +112,7 @@ impl Press {
                     count: None,
                 },
                 picture(3),
+                picture(4),
             ],
         });
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -131,14 +140,15 @@ impl Press {
         self.groups.retain(|g| g.2.elapsed() < UNUSED);
     }
 
-    /// Envoie les lettres et les données d'un mot. `mask` : le contour du sujet, pour passer derrière.
+    /// Envoie les lettres et les données d'un mot. `under` : ce qu'il y a dessous, avec son numéro, le
+    /// contour du sujet pour passer derrière, et l'image.
     pub fn load(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         l: &Lettering,
         table: &Table,
-        mask: Option<(u64, &wgpu::TextureView)>,
+        under: Option<Under<'_>>,
         slot: usize,
     ) {
         let now = Instant::now();
@@ -171,7 +181,7 @@ impl Press {
                 self.sheets.push((id, texture.create_view(&Default::default()), now));
             }
         }
-        let key = [id, mask.map_or(0, |m| m.0)];
+        let key = [id, under.map_or(0, |m| m.0)];
         if let Some(g) = self.groups.iter_mut().find(|g| g.0 == key) {
             g.2 = now;
             return;
@@ -191,10 +201,16 @@ impl Press {
                         size: std::num::NonZeroU64::new(size_of::<Table>() as u64),
                     }),
                 },
-                view_entry(3, mask.map_or(&self.blank, |m| m.1)),
+                view_entry(3, under.and_then(|m| m.1).unwrap_or(&self.blank)),
+                view_entry(4, under.map_or(&self.blank, |m| m.2)),
             ],
         });
         self.groups.push((key, group, now));
+    }
+
+    /// Les images de travail ont changé : plus rien ne doit les retenir.
+    pub fn moved(&mut self) {
+        self.groups.retain(|g| g.0[1] < SCREENS);
     }
 
     /// Dessine un mot envoyé par `load` dans la passe en cours.
@@ -307,7 +323,7 @@ impl Press {
             if w == 0 || h == 0 {
                 continue;
             }
-            let mut pass = gpu::pass_over(encoder, view);
+            let mut pass = gpu::pass_over(encoder, view, None);
             pass.set_scissor_rect(x, y, w, h);
             match read {
                 None => {
@@ -334,7 +350,7 @@ mod tests {
 
     #[test]
     fn keys_hold_the_use_and_the_effect() {
-        for usage in [Use::Scene, Use::Over, Use::Photo] {
+        for usage in [Use::Scene, Use::Over, Use::Photo, Use::Back] {
             for effect in 0..EFFECTS.len() {
                 assert_eq!(Use::of(usage.key(effect).part), (usage, effect));
             }

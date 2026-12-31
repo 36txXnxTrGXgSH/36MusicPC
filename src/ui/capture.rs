@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::model::{GroupKind, View};
 use crate::settings::Tab;
-use m36_core::config::{Mode, VisualLook};
+use m36_core::config::{Mode, VisualColors, VisualLook};
 use m36_core::playback::queue::Repeat;
 use m36_core::playback::{Command, PlaybackController};
 use m36_jeux::aim::Style;
@@ -237,6 +237,9 @@ impl Capture {
             let id = v.info().id;
             let names = v.variants();
             for variant in 0..names.len().max(1) {
+                if names.get(variant).is_some_and(|n| n.is_empty()) {
+                    continue;
+                }
                 let label = if names.is_empty() { String::new() } else { format!("-{variant}") };
                 add(
                     &format!("visuel-{id}{label}"),
@@ -294,6 +297,23 @@ impl Capture {
                     (a.config.ui.text.on, a.config.ui.text.words) = (on, "Minuit, Rythme, Lumière".into());
                 }),
             );
+        }
+        for (name, colors) in
+            [("texte-derriere-image", VisualColors::Theme), ("texte-inverse", VisualColors::Invert)]
+        {
+            add(
+                name,
+                Box::new(move |a| {
+                    a.choose_visual("diaporama");
+                    (a.looks_open, a.config.ui.text.on) = (false, true);
+                    a.config.ui.text.back = colors == VisualColors::Theme;
+                    let look = VisualLook { variant: 10, colors, ..a.look("texte") };
+                    a.config.ui.looks.insert("texte".into(), look);
+                }),
+            );
+            // Le temps que la photo se range et que le mot sorte.
+            add(&format!("{name}-2"), Box::new(|_| {}));
+            add(&format!("{name}-3"), Box::new(|a| a.looks_open = true));
         }
         add("sans-texte", Box::new(|a| a.config.ui.text = Default::default()));
         add("controle", Box::new(|a| (a.looks_open, a.vue.control) = (false, true)));

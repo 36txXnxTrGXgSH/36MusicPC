@@ -64,8 +64,8 @@ Des animations rangées par familles : classiques, 2D, 3D, époques, jeu vidéo,
 
 ![Seize des vingt-huit effets de texte](docs/images/11-texte.jpg)
 
-- **42 animations**, 213 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
-- **« Texte »** : vos mots, frappés par les basses, avec 28 effets : néons, enseigne de bar, chrome, jeu de combat, onomatopée, feu, glitch… Seuls à l'écran, sur n'importe quelle animation, ou derrière le personnage de vos photos.
+- **44 animations**, 233 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
+- **« Texte »** : vos mots, frappés par les basses, avec 28 effets et 18 écritures : néons, enseigne de bar, chrome, jeu de combat, onomatopée, feu, glitch… Seuls à l'écran, sur n'importe quelle animation, derrière le personnage de vos photos, ou derrière la photo entière.
 - **« Selon la musique »** choisit la scène d'après le tempo, la tonalité et l'énergie, et change sur un temps fort.
 - **Réactions au morceau** : l'image se tend pendant une montée, éclate au drop et se calme pendant une pause, avec un dosage propre à chaque style. Quand le tempo est flou, les attaques des instruments prennent le relais ; la voix est écartée.
 - **Mondes en 3D** construits par le son : un même titre redonne toujours le même monde.
@@ -74,9 +74,11 @@ Des animations rangées par familles : classiques, 2D, 3D, époques, jeu vidéo,
 - **« Vinyle » à scratcher** : posez la souris ou le doigt sur le disque, et la musique suit votre main, en avant comme en arrière. Pendant le scratch, la pièce devient une salle de concert.
 - **« Sous le ciel »**, **« Train »**, **« Plage »** : des lieux qui vivent du matin à la nuit, au soleil ou sous l'orage, sans jamais se recharger.
 - **« Hublot »** et **« Système solaire »** : la Terre vue d'une station spatiale, et toutes les planètes.
+- **« Dessin animé »** : duel, fumées, explosions et course sur les toits, dessinés comme à la main, avec arrêts sur impact et traits de vitesse au pinceau.
+- **« Lumières de scène »** : une fresque fluo, un concert, une grotte peinte, un vitrail et un aquarium, plongés dans le noir et révélés par le morceau.
 - **« Vieux téléviseur »** et **« Affiches »** : un poste cathodique qui grésille, et un mur où les affiches se décollent et se recouvrent.
 - **« Buée »** et **« Peinture »** : un miroir de douche embué, à deviner ou à essuyer, et des toiles abstraites peintes par le morceau.
-- **Diaporama** de vos images, avec cinquante-quatre effets au rythme du morceau : cercle d'incantation, page de BD, page tournée ou déchirée, peinture, buée, table de jeu, vieux téléviseur, fenêtre du train, cinéma en plein air, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
+- **Diaporama** de vos images, avec soixante-cinq effets au rythme du morceau : page de BD, page tournée ou déchirée, impact et fumée de dessin animé, projecteurs, lumière noire, nuit d'orage, peinture, buée, table de jeu, vieux téléviseur, cinéma en plein air, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
   JPEG, PNG, WebP, GIF, SVG et bien d'autres, animations comprises.
 - **Effets au choix** : une case devant chaque effet dit lesquels reviennent en automatique. Une image ne revient jamais avec l'effet de son dernier passage, même après un redémarrage.
 - **Table visuelle** : opacité, mélange et bande de son écoutée, couche par couche.
