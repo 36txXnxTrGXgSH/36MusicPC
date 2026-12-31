@@ -446,49 +446,63 @@ mod tests {
 
     #[test]
     fn a_film_has_every_image_and_its_sound() {
-        let d = tempfile::tempdir().unwrap();
+        // Le son de l'essai est fourni en temps réel. Si un ordinateur très occupé retarde l'essai, il
+        // manque un vrai morceau de son : ce film ne juge pas l'enregistreur, un autre est tourné.
         for rate in [48_000u32, 96_000] {
-            let path = d.path().join(format!("vues/{rate}.mp4"));
-            let tap = Arc::new(Tap::default());
-            tap.rate.store(rate, Ordering::Relaxed);
-            let r = Recorder::start(&path, [321, 181], tap.clone()).unwrap();
-            let (mut n, started) = (0usize, r.reel.started);
-            // Deux secondes, avec un son arrêté au milieu.
-            while started.elapsed() < Duration::from_secs(2) {
-                let due = (started.elapsed().as_secs_f64() * f64::from(rate)) as usize;
-                let on = !(0.8..1.2).contains(&started.elapsed().as_secs_f64());
-                let tone: Vec<f32> =
-                    (n..due).flat_map(|i| [(i as f32 / rate as f32 * 440.0 * TAU).sin() * 0.5; 2]).collect();
-                n = due;
-                if on {
-                    tap.write(&tone);
-                }
-                let shade = (started.elapsed().as_millis() / 8) as u8;
-                r.reel.push(&vec![[shade, 90, 200, 255]; 321 * 181], 321, [0, 0, 321, 181], Instant::now());
-                std::thread::sleep(Duration::from_millis(12));
-            }
-            assert!(!r.failed());
-            let made = r.finish().unwrap();
-            let mut s = decode::open(&made, OpenOptions::default()).unwrap();
-            let mut x = Vec::new();
-            while s.read(&mut x).unwrap() {}
-            let kept = s.info().sample_rate as f32;
-            let secs = x.len() as f32 / 2.0 / kept;
-            assert!((1.9..2.4).contains(&secs), "{rate} : {secs} s");
-            let level = |a: f32, b: f32| {
-                let p = &x[(a * kept) as usize * 2..(b * kept) as usize * 2];
-                (p.iter().map(|v| v * v).sum::<f32>() / p.len() as f32).sqrt()
-            };
-            assert!((level(0.3, 0.7) - 0.3535).abs() < 0.04, "{}", level(0.3, 0.7));
-            assert!(level(0.95, 1.1) < 0.01, "{}", level(0.95, 1.1));
-            assert!((level(1.5, 1.8) - 0.3535).abs() < 0.04, "{}", level(1.5, 1.8));
-            if let Some(out) = std::env::var_os("M36_SORTIE") {
-                std::fs::copy(&made, Path::new(&out).join(format!("film-{rate}.mp4"))).unwrap();
-            }
+            let late: Vec<Duration> = (0..5).map_while(|_| film(rate).err()).collect();
+            assert!(late.len() < 5, "essai toujours retardé : {late:?}");
         }
     }
 
-    /// Mesure à lancer à la main : l'encodeur suit-il en pleine définition ?
+    /// Filme deux secondes et contrôle le résultat, ou rend le retard pris par l'essai lui-même.
+    fn film(rate: u32) -> std::result::Result<(), Duration> {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join(format!("vues/{rate}.mp4"));
+        let tap = Arc::new(Tap::default());
+        tap.rate.store(rate, Ordering::Relaxed);
+        let r = Recorder::start(&path, [321, 181], tap.clone()).unwrap();
+        let (mut n, started) = (0usize, r.reel.started);
+        let (mut seen, mut late) = (Instant::now(), Duration::ZERO);
+        // Deux secondes, avec un son arrêté au milieu.
+        while started.elapsed() < Duration::from_secs(2) {
+            late = late.max(seen.elapsed());
+            seen = Instant::now();
+            let due = (started.elapsed().as_secs_f64() * f64::from(rate)) as usize;
+            let on = !(0.8..1.2).contains(&started.elapsed().as_secs_f64());
+            let tone: Vec<f32> =
+                (n..due).flat_map(|i| [(i as f32 / rate as f32 * 440.0 * TAU).sin() * 0.5; 2]).collect();
+            n = due;
+            if on {
+                tap.write(&tone);
+            }
+            let shade = (started.elapsed().as_millis() / 8) as u8;
+            r.reel.push(&vec![[shade, 90, 200, 255]; 321 * 181], 321, [0, 0, 321, 181], Instant::now());
+            std::thread::sleep(Duration::from_millis(12));
+        }
+        assert!(!r.failed());
+        let made = r.finish().unwrap();
+        let mut s = decode::open(&made, OpenOptions::default()).unwrap();
+        let mut x = Vec::new();
+        while s.read(&mut x).unwrap() {}
+        let kept = s.info().sample_rate as f32;
+        let secs = x.len() as f32 / 2.0 / kept;
+        assert!((1.9..2.4).contains(&secs), "{rate} : {secs} s");
+        let level = |a: f32, b: f32| {
+            let p = &x[(a * kept) as usize * 2..(b * kept) as usize * 2];
+            (p.iter().map(|v| v * v).sum::<f32>() / p.len() as f32).sqrt()
+        };
+        if late > Duration::from_millis(50) {
+            return Err(late);
+        }
+        assert!((level(0.3, 0.7) - 0.3535).abs() < 0.04, "{}", level(0.3, 0.7));
+        assert!(level(0.95, 1.1) < 0.01, "{}", level(0.95, 1.1));
+        assert!((level(1.5, 1.8) - 0.3535).abs() < 0.04, "{}", level(1.5, 1.8));
+        if let Some(out) = std::env::var_os("M36_SORTIE") {
+            std::fs::copy(&made, Path::new(&out).join(format!("film-{rate}.mp4"))).unwrap();
+        }
+        Ok(())
+    }
+
     #[test]
     #[ignore = "mesure"]
     fn full_hd_keeps_up() {

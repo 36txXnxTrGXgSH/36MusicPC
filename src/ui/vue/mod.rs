@@ -128,6 +128,7 @@ impl App {
         // Un monde en relief a droit au double.
         let share =
             self.config.ui.gpu_limit * if self.engine.deep() || self.arcade.deep() { 2.0 } else { 1.0 };
+        let variant = self.variant_now(&self.config.ui.visual);
         let v = &mut self.vue;
         // La ligne de temps montre la forme d'onde même sans visualiseur.
         v.map = track.as_ref().and_then(|t| v.maps.of(t));
@@ -144,10 +145,11 @@ impl App {
             }
         }
         v.moment = v.map.as_ref().map(|m| m.at(at)).unwrap_or_default();
-        let pulse = self.config.ui.pulse;
+        let (pulse, style) = (self.config.ui.pulse, self.config.ui.style);
+        v.sound.skip_voice(self.config.ui.skip_voice);
         match &v.map {
-            Some(m) if self.state.playing => carte::follow(&mut v.sound.frame, m, at, pulse),
-            _ => v.sound.frame.follow(pulse, None),
+            Some(m) if self.state.playing => carte::follow(&mut v.sound.frame, m, at, pulse, style),
+            _ => v.sound.frame.follow(pulse, style, None),
         }
         let wish = match self.config.ui.fps {
             Fps::Thirty => 30.0,
@@ -187,7 +189,7 @@ impl App {
                 Some(s) => format!("scène {s}"),
                 None => {
                     let id = &self.config.ui.visual;
-                    format!("{id} {}", self.config.ui.looks.get(id).map_or(0, |l| l.variant))
+                    format!("{id} {variant}")
                 }
             };
             if full {
@@ -211,6 +213,16 @@ impl App {
             self.state.playing || !self.config.ui.rest || v.paused_for < 2.0 || v.film.is_some() || busy;
         let step = self.dt / if awake { 0.4 } else { 2.5 };
         v.life = (v.life + if awake { step } else { -step }).clamp(0.0, 1.0);
+    }
+
+    /// Part du temps réel que reçoivent les animations : 1 en lecture, 0 une fois arrêtées.
+    pub fn flow(&self) -> f32 {
+        self.vue.life * self.vue.life
+    }
+
+    /// Musique arrêtée, animations avec elle : ce qui est à l'écran y reste.
+    pub fn held(&self) -> bool {
+        !self.state.playing && self.config.ui.rest && self.vue.film.is_none() && !self.turntable.busy()
     }
 
     /// Cherche deux fois par seconde si une autre fenêtre cache entièrement la nôtre.

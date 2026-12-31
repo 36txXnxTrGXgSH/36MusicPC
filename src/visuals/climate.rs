@@ -261,7 +261,7 @@ mod tests {
     /// Joue `secs` secondes à trente images par seconde ; rend le ciel de chaque image.
     fn play(genre: &'static str, secs: u32) -> Vec<Sky> {
         let (options, mut climate) = (Options::default(), Climate::default());
-        let look = Look { variant: 0, intensity: 1.0, from_image: false };
+        let look = Look { variant: 0, intensity: 1.0, from_image: false, ..Default::default() };
         (0..secs * 30)
             .map(|i| {
                 let t = f64::from(i) / 30.0;

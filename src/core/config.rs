@@ -147,6 +147,11 @@ pub enum Fps {
 #[serde(default)]
 pub struct VisualLook {
     pub variant: usize,
+    /// La variante change toute seule, à chaque passage du morceau.
+    pub auto: bool,
+    /// Effets dont la case du choix automatique n'est pas dans son état d'origine, par leur rang.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub flipped: Vec<usize>,
     pub colors: VisualColors,
     /// Couleur vive, couleur seconde, fond.
     pub custom: [[u8; 3]; 3],
@@ -161,6 +166,8 @@ impl Default for VisualLook {
     fn default() -> Self {
         Self {
             variant: 0,
+            auto: false,
+            flipped: Vec::new(),
             colors: VisualColors::Theme,
             custom: [[255, 45, 180], [40, 220, 255], [12, 6, 30]],
             speed: 1.0,
@@ -194,6 +201,58 @@ impl VisualLook {
     }
 }
 
+/// Hauteur des mots sur l'image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextPlace {
+    /// Au milieu ; dans une photo, là où le sujet le cache en partie.
+    #[default]
+    Auto,
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// Mots animés par les basses. Leur effet et leurs couleurs sont dans l'apparence de « texte ».
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TextConfig {
+    /// Posés sur les autres animations.
+    pub on: bool,
+    /// Séparés par des virgules ou des retours à la ligne. Vide : le titre et l'artiste.
+    pub words: String,
+    /// Dans le désordre plutôt que l'un après l'autre.
+    pub shuffle: bool,
+    /// Un mot en permanence ; dans le diaporama, un par image. Sinon, de temps en temps.
+    pub always: bool,
+    /// Basses avant le mot suivant, hors du diaporama.
+    pub every: u32,
+    /// Derrière le sujet des photos.
+    pub behind: bool,
+    pub size: f32,
+    pub place: TextPlace,
+    /// Rang dans la liste des polices ; vide : celle qui va à l'effet.
+    pub font: Option<usize>,
+    pub caps: bool,
+}
+
+impl Default for TextConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            words: String::new(),
+            shuffle: false,
+            always: true,
+            every: 8,
+            behind: true,
+            size: 1.0,
+            place: TextPlace::Auto,
+            font: None,
+            caps: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -223,6 +282,13 @@ pub struct UiConfig {
     pub gpu_limit: f32,
     /// Ce que suivent les animations.
     pub pulse: Pulse,
+    /// Style de musique, pour doser les réactions. Vide : celui du morceau.
+    pub style: Option<m36_analyse::Style>,
+    /// La voix n'agit pas sur les animations.
+    pub skip_voice: bool,
+    /// Montées, drops et pauses agissent sur toutes les animations.
+    pub react: bool,
+    pub text: TextConfig,
     /// Les animations s'arrêtent avec la musique.
     pub rest: bool,
     pub fps: Fps,
@@ -240,6 +306,34 @@ pub struct UiConfig {
     pub scratch: bool,
     /// Ce que fait le fader pendant un scratch.
     pub scratch_style: crate::audio::scratch::Style,
+    /// Le titre prend la couleur de sa qualité.
+    pub quality_colors: bool,
+    /// Mini lecteur : son épingle et sa dernière place à l'écran.
+    pub mini_pin: Pin,
+    pub mini_place: Option<[f32; 2]>,
+}
+
+/// Épingle du mini lecteur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pin {
+    /// Une fenêtre comme les autres.
+    #[default]
+    Free,
+    /// Toujours au premier plan, mais déplaçable.
+    Top,
+    /// Au premier plan, et sa place ne bouge plus.
+    Locked,
+}
+
+impl Pin {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Free => Self::Top,
+            Self::Top => Self::Locked,
+            Self::Locked => Self::Free,
+        }
+    }
 }
 
 impl Default for UiConfig {
@@ -265,6 +359,10 @@ impl Default for UiConfig {
             quality: Quality::Auto,
             gpu_limit: 5.0,
             pulse: Pulse::Auto,
+            style: None,
+            skip_voice: true,
+            react: true,
+            text: TextConfig::default(),
             rest: true,
             fps: Fps::Sixty,
             scene: None,
@@ -274,6 +372,9 @@ impl Default for UiConfig {
             loop_snap: true,
             scratch: true,
             scratch_style: Default::default(),
+            quality_colors: true,
+            mini_pin: Pin::Free,
+            mini_place: None,
         }
     }
 }

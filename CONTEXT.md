@@ -4,7 +4,7 @@
 
 ## État
 
-Version 1.8.0. Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
+Version 1.10.0 (1.9.0 jamais publiée, 1.8.0 en ligne). Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
 
 ## Où toucher
 
@@ -17,6 +17,9 @@ Version 1.8.0. Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Spri
 | Menu du clic droit, table visuelle, vidéo | `src/ui/vue/` |
 | Mesure sur le son en direct | `SoundFrame` dans `src/analyse/live.rs` ; sur tout le morceau : `map.rs` (augmenter `VERSION`) |
 | Ce que suivent les animations | `Pulse` et la recherche des frappes dans `src/analyse/hits.rs`, lecture dans `TrackMap::strike` et `accent`, choix dans `src/ui/pulse.rs` |
+| Montées, drops, pauses, accents, contretemps | `src/analyse/events.rs` ; style dans `style.rs`, voix écartée dans `voice.rs`, confiance du tempo dans `rhythm::trust` |
+| Effet d'un événement sur toutes les animations | une ligne dans `LINKS`, `src/visuals/engine/react.rs` ; tableau dans `specs/rythme.md` |
+| Texte animé | `src/visuals/text/` et `shaders/text/` ; panneau dans `src/ui/words.rs` ; règles dans `specs/texte.md` |
 | Événements et notes de jeu dans le diaporama | `src/visuals/cue.rs` |
 | Format d'extrait | `plan()` dans `src/core/audio/export/mod.rs` |
 | Règles d'un jeu | `src/jeux/` (chiffres dans `specs/jeux.md`) ; dessin dans `src/ui/jeu/`, touches dans `jeu/keys.rs` ; rendu 3D de Glisse dans `src/visuals/glisse/` |
@@ -31,6 +34,11 @@ Version 1.8.0. Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Spri
 | Consommation, cadence, mise au repos | `engine/pace.rs` (paliers, images par seconde calées sur l'écran), `App::schedule`, `src/ui/usage.rs` (relevés), `src/ui/measure.rs` (`--mesure`), `App::breathe` et `watch_cover` dans `src/ui/vue/mod.rs` |
 | Nouvelle variante | un nom dans `Kind::variants()` et un `case` dans le shader ; réglages dans `src/ui/looks.rs` |
 | Effet du diaporama | un `.wgsl` dans `shaders/photo/`, une ligne dans `effect()` (`gpu.rs`), `STYLES`, `SHELVES` et `NEEDS` (`slideshow.rs`) ; règles dans `specs/diaporama.md` ; silhouette dans `subject.rs` |
+| Effet à la pose de la carte (table de jeu) | une fonction dans `shaders/photo/poses.wgsl`, un nom dans `POSES` (`slideshow.rs`) ; `M36_POSE` le force dans `gpu_diaporama` |
+| Tirage des effets, cases cochées | `src/visuals/deal.rs`, `src/ui/words.rs`, `VisualLook` dans `config.rs` |
+| Diffusion Bluetooth et réseau local | `src/core/cast/`, fenêtre dans `src/ui/cast.rs`, règles dans `specs/audio.md` |
+| Mini lecteur | `src/ui/mini.rs` |
+| Couleur de qualité | `src/ui/rank.rs` |
 | Explication d'une option | `src/ui/help.rs` |
 | Nouveau thème | un JSON dans `src/ui/themes/`, une ligne dans `theme.rs` |
 | Nouvelle phrase comprise | `src/ia/rules.rs`, réponse dans `brain.rs` |
@@ -53,8 +61,9 @@ cargo run -- --donnees <dossier> --gestes <musique>              clics et touche
 ```
 
 `M36_ECRANS=diaporama,reglages` limite les captures ; `M36_IMAGES` et `M36_IMAGE` choisissent le dossier et la première image, `M36_TAILLE=520x420` la fenêtre.
-`M36_VUES=plage,train` avec `--mesure` : ces animations seules, relevées deux fois chacune.
+`M36_VUES=plage,train+texte` avec `--mesure` : ces animations seules, avec ou sans texte, relevées deux fois chacune.
 `M36_EFFETS=1` avec `--mesure` : chaque effet du diaporama, l'un après l'autre. `gpu_diaporama` : la même chose sans la fenêtre, avec une image de chaque effet (`M36_SORTIE=<dossier>`).
+`gpu_texte` : chaque effet de texte, seul, sur une animation et dans une photo (`M36_MOTS`, `M36_USAGE`, `M36_EFFET`).
 `M36_GESTE=vinyle` avec `--gestes` : ces gestes seuls. `M36_MAIN="1.5,0.8"` dans les essais de la carte : vitesse et chaleur du scratch ; `M36_CIEL` : heure, nuages, pluie.
 Carte graphique (libre) : `cargo test -p m36-visuals --release gpu_ -- --ignored --nocapture --test-threads 1`.
 Vitesse des calculs : `cargo bench`. Épreuves d'ensemble avec seuils : `cargo test --test epreuves -- --nocapture` (`M36_LONG=1` pour 30 min de lecture).

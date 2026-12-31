@@ -68,7 +68,7 @@ impl Visualizer for LyricsView {
         self.scroll = if (target - self.scroll).abs() > 6.0 {
             target
         } else {
-            self.scroll + (target - self.scroll) * (f.dt * 6.0).min(1.0)
+            self.scroll + (target - self.scroll) * (f.real * 6.0).min(1.0)
         };
         let p = ui.painter().with_clip_rect(rect);
         let step = size * 2.1;

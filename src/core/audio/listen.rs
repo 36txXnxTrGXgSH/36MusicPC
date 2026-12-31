@@ -6,6 +6,7 @@ use super::dsp::AtomicF32;
 use super::tap::Tap;
 use m36_analyse::share::Shared;
 use m36_analyse::{Extractor, SoundFrame};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread::JoinHandle;
@@ -22,6 +23,8 @@ struct State {
     playing: AtomicBool,
     /// Nombre de demandes : l'interface l'augmente à chaque image animée.
     wanted: AtomicU32,
+    /// Vrai si la voix compte aussi.
+    sung: AtomicBool,
     /// Durée moyenne d'une analyse, en millisecondes.
     cost: AtomicF32,
 }
@@ -54,6 +57,11 @@ impl Listener {
         self.state.frame.read(&mut self.frame, &mut self.spare);
     }
 
+    /// Écarte la voix de ce que voient les animations, ou la laisse.
+    pub fn skip_voice(&self, on: bool) {
+        self.state.sung.store(!on, Ordering::Relaxed);
+    }
+
     /// Temps passé par analyse, en millisecondes.
     pub fn cost(&self) -> f32 {
         self.state.cost.get()
@@ -73,6 +81,7 @@ impl Drop for Listener {
 fn run(tap: &Tap, s: &State) {
     let mut ear = Box::<Extractor>::default();
     let mut block = Vec::with_capacity(1 << 16);
+    let mut line = VecDeque::new();
     let (mut cursor, mut wanted) = (0, s.wanted.load(Ordering::Relaxed));
     let (mut asked, mut heard, mut last) = (Instant::now(), Instant::now(), Instant::now());
     while !s.stop.load(Ordering::Relaxed) {
@@ -85,6 +94,7 @@ fn run(tap: &Tap, s: &State) {
             continue;
         }
         tap.pull(&mut cursor, &mut block);
+        hold_back(&mut line, &mut block, tap.late.get(), tap.rate.load(Ordering::Relaxed));
         if s.playing.load(Ordering::Relaxed) && !block.is_empty() {
             heard = Instant::now();
         } else if !s.playing.load(Ordering::Relaxed) || heard.elapsed() > Duration::from_millis(150) {
@@ -94,6 +104,7 @@ fn run(tap: &Tap, s: &State) {
         let dt = last.elapsed().as_secs_f32().min(0.1);
         last = Instant::now();
         let rate = tap.rate.load(Ordering::Relaxed).max(8000) as f32;
+        ear.skip_voice = !s.sung.load(Ordering::Relaxed);
         ear.push(&block, rate);
         s.frame.publish(ear.update(rate, dt));
         let ms = last.elapsed().as_secs_f32() * 1000.0;
@@ -102,9 +113,44 @@ fn run(tap: &Tap, s: &State) {
     }
 }
 
+/// Retient le son autant que l'appareil qui le joue, pour que l'image suive ce que l'on entend.
+fn hold_back(line: &mut VecDeque<[f32; 2]>, block: &mut Vec<[f32; 2]>, late: f32, rate: u32) {
+    if late <= 0.0 {
+        if line.capacity() > 0 {
+            *line = VecDeque::new();
+        }
+        return;
+    }
+    line.extend(block.iter());
+    let keep = (late.min(15.0) * rate as f32) as usize;
+    let out = line.len().saturating_sub(keep);
+    block.clear();
+    block.extend(line.drain(..out));
+    // Un retard qui raccourcit ne rejoue pas tout d'un coup.
+    let most = rate as usize / 4;
+    if block.len() > most {
+        block.drain(..block.len() - most);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_speaker_delays_the_picture() {
+        let (mut line, mut out) = (VecDeque::new(), Vec::new());
+        for i in 0..300 {
+            let mut block = vec![[i as f32; 2]; 10];
+            hold_back(&mut line, &mut block, 1.0, 1000);
+            out.extend(block);
+        }
+        // Une seconde retenue sur trois : les deux premières sont passées, dans l'ordre.
+        assert_eq!((out.len(), out[0][0], out[1999][0]), (2000, 0.0, 199.0));
+        let mut block = vec![[7.0; 2]; 10];
+        hold_back(&mut line, &mut block, 0.0, 1000);
+        assert_eq!((block.len(), line.capacity()), (10, 0));
+    }
 
     #[test]
     fn hears_plays_rests_and_stops() {

@@ -2,10 +2,11 @@
 
 use super::climate::Climate;
 use super::cue::{Cue, Notes, Play};
+use super::deal::{Among, Deal, Memory, has, mark};
 use super::gpu::{self, Photos};
 use super::photo::{PILE, Photo, Pile, pair};
 use super::{Frame, Info, Visualizer, pictures};
-use egui::{Align2, Color32, FontId, Rect, Ui, vec2};
+use egui::{Color32, FontId, Rect, Ui, vec2};
 use m36_analyse::Pulse;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -67,6 +68,7 @@ pub const STYLES: [&str; gpu::EFFECTS + 1] = [
     "Fenêtre du train",
     "Mur d'affiches",
     "Marée",
+    "Cercle d'incantation",
 ];
 /// Les effets, rangés pour le menu : titre du rayon, puis indices dans `STYLES`.
 pub const SHELVES: [(&str, &[usize]); 8] = [
@@ -75,7 +77,7 @@ pub const SHELVES: [(&str, &[usize]); 8] = [
     ("Contours", &[2, 3, 4, 5, 6, 20, 18]),
     ("Matières", &[41, 42, 43, 44, 45]),
     ("Découpée", &[13, 14, 15, 16, 9, 10]),
-    ("Décors", &[46, 50, 51, 53]),
+    ("Décors", &[54, 46, 50, 51, 53]),
     ("Plusieurs images", &[17, 19, 22, 23, 24, 29, 27, 28, 52, 47, 48, 49]),
     ("Jeux", &[37, 38, 39, 40]),
 ];
@@ -87,26 +89,42 @@ const OPEN_AIR: usize = 49;
 const NEEDS: [u8; gpu::EFFECTS] = [
     0, 0, 0, 0, 0, 0, 0, AFTER, 0, AFTER, AFTER, 0, 0, AFTER, AFTER, AFTER, SMALL, AFTER, SMALL, 0, 0, SMALL,
     SMALL, SMALL, AFTER, AFTER, SMALL, SMALL, SMALL, 0, 0, 0, 0, AFTER, 0, 0, SMALL, SMALL, SMALL, SMALL, 0,
-    0, AFTER, AFTER, 0, 0, SMALL, SMALL, SMALL, 0, 0, SMALL, 0,
+    0, AFTER, AFTER, 0, 0, SMALL, SMALL, SMALL, 0, 0, SMALL, 0, 0,
 ];
 pub const PARTICLES: [&str; 6] = ["Aucune", "Poussière", "Neige", "Pluie", "Braises", "Lucioles"];
 pub const TRANSITIONS: [&str; 6] = ["Fondu", "Plongée", "Glitch", "Brûlure", "Balayage", "Spectre"];
-/// Styles proposés d'office, avec un sujet net et sans.
-const WITH: [usize; 25] =
-    [1, 31, 42, 25, 45, 6, 44, 33, 17, 49, 2, 41, 34, 15, 52, 4, 43, 32, 24, 50, 20, 40, 35, 13, 14];
-const WITHOUT: [usize; 28] = [
-    3, 34, 44, 12, 50, 5, 42, 33, 19, 45, 11, 41, 31, 15, 52, 4, 43, 32, 24, 49, 8, 40, 14, 35, 10, 13, 17,
-    20,
-];
-/// S'y ajoutent, dans un dossier d'au moins quatre images, ceux qui en montrent plusieurs.
-const MANY: [usize; 16] = [16, 28, 51, 21, 36, 47, 23, 26, 38, 46, 18, 37, 48, 27, 22, 39];
+/// Effets qui ne valent que sur une image au sujet net, et ceux qui n'en veulent pas.
+const WITH: [usize; 4] = [1, 2, 6, 25];
+const WITHOUT: [usize; 7] = [3, 5, 8, 10, 11, 12, 19];
+/// Entrées du menu décochées d'office : trop simples, ou doublées par une version plus belle.
+const SPARE: [usize; 5] = [1, 8, 10, 30, 31];
+
+/// Effets cochés tant que l'auditeur n'a rien changé.
+pub fn usual() -> Among {
+    (1..STYLES.len()).filter(|i| !SPARE.contains(i)).fold(0, |m, i| m | 1 << i)
+}
+
+/// Effets parmi lesquels tirer celui d'une image. `many` : le dossier a de quoi remplir les effets à
+/// plusieurs images ; une image sur trois en porte un.
+fn candidates(among: Among, outlined: bool, many: bool, turn: usize) -> Vec<usize> {
+    let ticked: Vec<usize> = (1..STYLES.len()).filter(|i| has(among, *i)).map(|i| i - 1).collect();
+    let small = |s: &usize| NEEDS[*s] & SMALL != 0;
+    let fits = |s: &usize| {
+        let wrong: &[usize] = if outlined { &WITHOUT } else { &WITH };
+        !wrong.contains(s) && (many || !small(s))
+    };
+    let good: Vec<usize> = ticked.iter().copied().filter(fits).collect();
+    let part: Vec<usize> = good.iter().copied().filter(|s| small(s) == (turn % 3 == 2)).collect();
+    [part, good, ticked].into_iter().find(|l| !l.is_empty()).unwrap_or_else(|| (0..gpu::EFFECTS).collect())
+}
 
 /// Secondes entre deux événements d'un effet, au moins et au plus ; `own` : ceux déjà passés sur
 /// cette image.
 fn gap(style: usize, own: f32) -> [f32; 2] {
     match style {
-        // Le temps de poser la carte, de la brûler et d'en piocher une autre.
-        28 => [3.6, 6.0],
+        // La première carte part vite ; ensuite, le temps de voir son effet et d'en piocher une autre.
+        TABLE if own < 0.5 => [1.9, 3.2],
+        TABLE => [8.2, 12.0],
         // Les cases s'ouvrent vite, puis la page reste.
         33 if own < 7.0 => [0.34, 0.7],
         33 => [2.0, 5.0],
@@ -118,9 +136,27 @@ fn gap(style: usize, own: f32) -> [f32; 2] {
     }
 }
 
+const TABLE: usize = 28;
+/// Effets d'une carte posée sur la table, dans l'ordre de `poses.wgsl`.
+pub const POSES: [&str; 13] = [
+    "brûlée",
+    "cœurs",
+    "poison",
+    "électrique",
+    "notes de musique",
+    "bulles d'alcool",
+    "lumière divine",
+    "enfer",
+    "ténèbres",
+    "plante",
+    "glace",
+    "pixels",
+    "galaxie",
+];
 const WIPED: usize = 41;
 const PAGE: usize = 42;
 const TEAR: usize = 43;
+const CIRCLE: usize = 53;
 
 /// Durée d'un changement d'image pour les effets qui le mettent eux-mêmes en scène : leur décor
 /// continue, seule l'image change.
@@ -135,6 +171,8 @@ fn relay(style: usize) -> Option<f32> {
         45 | 46 => Some(1.1),
         47..=50 => Some(1.8),
         51 | 52 => Some(2.2),
+        // La salle prend la place de l'image d'avant, puis l'invocation commence.
+        CIRCLE => Some(0.9),
         _ => None,
     }
 }
@@ -173,6 +211,14 @@ fn on_screen(play: Play, time: f64, travel: f64, turn: usize) -> u16 {
     }
 }
 
+/// Effets où l'image de l'écran est trop petite, ou absente, pour porter un mot : il se pose dessus.
+const OVER: [u8; 11] = [4, 9, 16, 17, 18, 21, 23, 28, 33, 46, 48];
+
+/// Vrai si un mot peut être posé dans la photo même, derrière son sujet.
+pub(crate) fn carries(part: u8) -> bool {
+    !OVER.contains(&part)
+}
+
 /// Jeu dont un effet reprend les notes.
 pub(crate) fn play(style: usize) -> Option<Play> {
     [Play::Lanes, Play::Aim, Play::Glide, Play::Drum].get(style.checked_sub(36)?).copied()
@@ -192,6 +238,19 @@ pub struct Slideshow {
     waited: f32,
     pile: Option<Arc<Pile>>,
     loading: Option<Receiver<Option<Photo>>>,
+    /// Rang dans `files` de l'image montrée, et de celle qui se prépare.
+    at: usize,
+    ahead: usize,
+    deal: Deal,
+    memory: Memory,
+    /// Effet automatique de l'image montrée, et celui de la suivante.
+    auto: Option<usize>,
+    plan: Option<usize>,
+    /// Tirage des cartes de la table, et effet de la dernière posée.
+    cards: Deal,
+    pose: usize,
+    /// La musique était arrêtée à la dernière image.
+    held: bool,
     age: f32,
     last_beats: u32,
     count: usize,
@@ -209,9 +268,21 @@ pub struct Slideshow {
 const FADE: f32 = 1.3;
 
 impl Slideshow {
-    fn open(&mut self, dir: Option<PathBuf>, first: Option<PathBuf>) {
+    fn open(&mut self, dir: Option<PathBuf>, first: Option<PathBuf>, file: Option<PathBuf>) {
         let files = dir.as_deref().map(pictures::list).unwrap_or_default();
-        let next = first.as_ref().and_then(|f| files.iter().position(|x| x == f)).unwrap_or(0);
+        let mut memory = std::mem::take(&mut self.memory);
+        if !memory.is_from(file.as_ref()) {
+            memory = Memory::open(file);
+        }
+        let start = first.as_deref().map_or(0, mark);
+        // Au lancement, le diaporama reprend après la dernière image vue ; une autre image choisie pour
+        // commencer passe devant.
+        let seen = files.iter().position(|f| memory.first == start && mark(f) == memory.last);
+        let next = seen
+            .map(|i| i + 1)
+            .or_else(|| first.as_ref().and_then(|f| files.iter().position(|x| x == f)))
+            .unwrap_or(0);
+        memory.first = start;
         // L'image à l'écran y reste jusqu'à l'arrivée de la suivante.
         let shown = self.shown.take();
         *self = Self {
@@ -222,6 +293,11 @@ impl Slideshow {
             shown,
             age: f32::MAX / 4.0,
             count: self.count,
+            memory,
+            deal: std::mem::take(&mut self.deal),
+            cards: std::mem::take(&mut self.cards),
+            pose: self.pose,
+            auto: self.auto,
             ..Default::default()
         };
     }
@@ -251,8 +327,9 @@ impl Slideshow {
             if self.files.len() == 1 && self.shown.is_some() {
                 return;
             }
-            let path = self.files[self.next % self.files.len()].clone();
-            self.next += 1;
+            self.ahead = self.next % self.files.len();
+            let path = self.files[self.ahead].clone();
+            self.next = self.ahead + 1;
             let (tx, rx) = channel();
             std::thread::spawn(move || {
                 let _ = tx.send(Photo::load(&path));
@@ -261,17 +338,23 @@ impl Slideshow {
         }
     }
 
-    /// Effet de la `count`-ième image, celui de l'auditeur ou le suivant de la liste.
-    fn style(&self, wanted: usize, count: usize, photo: &Photo) -> usize {
-        let outlined = photo.field.length > 0.0;
-        match wanted {
-            0 if self.files.len() >= 4 && count % 3 == 2 => MANY[count / 3 % MANY.len()],
-            0 if outlined => WITH[count % WITH.len()],
-            0 => WITHOUT[count % WITHOUT.len()],
-            // Sans sujet net, les effets de silhouette suivent tous les contours de l'image.
-            2 | 3 if !outlined => 3,
-            v => v - 1,
-        }
+    /// Effet automatique d'une image : coché, à son avantage sur elle, jamais celui de son dernier
+    /// passage, et autre que celui de l'écran.
+    fn draw(&mut self, among: Among, image: usize, turn: usize, outlined: bool) -> usize {
+        let list = candidates(among, outlined, self.files.len() >= 4, turn);
+        let worn = self.files.get(image).map(|f| self.memory.of(mark(f))).unwrap_or_default();
+        let mut avoid = worn;
+        avoid.insert(avoid.len().min(1), self.last.unwrap_or(gpu::EFFECTS));
+        self.deal.draw(&list, &avoid).unwrap_or(0)
+    }
+}
+
+/// Effet posé : celui de l'auditeur, ou le choix automatique.
+fn posed(wanted: usize, auto: usize, outlined: bool) -> usize {
+    match wanted.checked_sub(1).unwrap_or(auto) {
+        // Sans sujet net, les effets de silhouette suivent tous les contours de l'image.
+        1 | 2 if !outlined => 3,
+        s => s.min(gpu::EFFECTS - 1),
     }
 }
 
@@ -291,27 +374,46 @@ impl Visualizer for Slideshow {
         &STYLES
     }
 
+    fn varies(&self) -> bool {
+        true
+    }
+
+    fn usual(&self) -> Among {
+        usual()
+    }
+
     fn shader(&mut self, f: &Frame<'_>) -> Option<gpu::Shader> {
         let o = f.options;
         if self.dir != o.slideshow_dir || self.first != o.slideshow_first {
-            self.open(o.slideshow_dir.clone(), o.slideshow_first.clone());
+            self.open(o.slideshow_dir.clone(), o.slideshow_first.clone(), o.slideshow_memory.clone());
         }
         if !self.readable() {
             return None;
         }
         self.preload();
+        self.held = f.held;
         self.age += f.dt;
         let secs = o.slideshow_secs.max(2.0);
         // Au rythme : seizième frappe, avec un minimum de deux secondes ; un drop suffit à lui seul.
         let enough = if f.sound.source == Pulse::Drop.index() { 1 } else { 16 };
         let beats = f.sound.beat_count.wrapping_sub(self.last_beats);
-        let due = if o.slideshow_on_beat && f.playing {
+        let due = if f.held {
+            false
+        } else if o.slideshow_on_beat && f.playing {
             (beats >= enough && self.age > 2.0) || self.age > secs * 3.0
         } else {
             self.age > secs
         };
+        // Un effet décoché laisse sa place aussitôt.
+        let (wanted, among) = (f.look.variant, f.look.among);
+        let ticked = |s: Option<usize>| s.filter(|s| wanted != 0 || has(among, s + 1));
+        (self.auto, self.plan) = (ticked(self.auto), ticked(self.plan));
         // L'effet de l'image suivante se prépare pendant celle-ci : le changement n'attend rien.
-        let coming = self.ready.as_ref().map(|p| self.style(f.look.variant, self.count + 1, p));
+        let coming = self.ready.as_ref().map(|p| p.field.length > 0.0).map(|outlined| {
+            let plan = self.plan.unwrap_or_else(|| self.draw(among, self.ahead, self.count + 1, outlined));
+            self.plan = Some(plan);
+            posed(wanted, plan, outlined)
+        });
         let prepared = self.shown.is_none() || coming.is_some_and(|s| gpu::is_ready(gpu::style_key(s)));
         self.waited += f.dt;
         if (due || self.shown.is_none())
@@ -326,23 +428,34 @@ impl Visualizer for Slideshow {
                 pile.renew(free.unwrap_or(turn(0)) as u32, old.clone());
             }
             self.previous = self.shown.replace(p);
+            (self.at, self.auto) = (self.ahead, self.plan.take());
             self.worn = self.own;
             self.count += 1;
             self.age = 0.0;
             self.last_beats = f.sound.beat_count;
             // Un miroir qu'on vient d'essuyer le reste : l'image change derrière lui.
+            if self.count == 1 {
+                self.cue = Cue::from(self.deal.roll(4096));
+            }
             if self.last != Some(WIPED) || self.cue.since() > 7.5 {
                 self.cue.fresh();
             }
             self.own = 0.0;
         }
-        let photo = self.shown.as_ref()?;
-        let style = self.style(f.look.variant, self.count, photo);
+        let outlined = self.shown.as_ref()?.field.length > 0.0;
+        let auto = self.auto.unwrap_or_else(|| self.draw(among, self.at, self.count, outlined));
+        self.auto = Some(auto);
+        let style = posed(wanted, auto, outlined);
+        if (self.last != Some(style) || self.age == 0.0)
+            && let Some(f) = self.files.get(self.at)
+        {
+            self.memory.note(mark(f), auto);
+        }
         // Tant que l'effet reste le même, son décor continue : seule l'image change.
         if self.age == 0.0 {
             self.seamless = relay(style).is_some() && self.last == Some(style);
         }
-        let own = relay(style).filter(|_| self.seamless || matches!(style, PAGE | TEAR));
+        let own = relay(style).filter(|_| self.seamless || matches!(style, PAGE | TEAR | CIRCLE));
         self.last = Some(style);
         let step = if self.previous.is_some() { self.age / own.unwrap_or(FADE) } else { 1.0 };
         // Durée attendue de l'image, pour ce qui doit être fini avant la suivante.
@@ -356,6 +469,11 @@ impl Visualizer for Slideshow {
             self.pile = Some(Pile::open(&self.files, self.next));
         }
         let cue = self.cue.step(f, gap(style, self.own));
+        // Chaque carte posée tire son effet : jamais deux fois de suite le même.
+        if cue[3] != self.own && style == TABLE {
+            let all: Vec<usize> = (0..POSES.len()).collect();
+            self.pose = self.cards.draw(&all, &[self.pose]).unwrap_or(0);
+        }
         self.own = cue[3];
         let (notes, hand) = play(style).map(|p| self.notes.near(f, p)).unwrap_or_default();
         let mut sky = self.climate.step(f);
@@ -396,12 +514,14 @@ impl Visualizer for Slideshow {
             center: vec2(field.center[0], field.center[1]),
             arrival: (self.waited / 0.8).min(1.0),
             next: coming,
+            turn: self.count,
             cue,
             notes,
             hand,
             sky,
             share: (self.age / stay).min(4.0),
             worn: self.worn,
+            pose: self.pose,
         };
         let shader = gpu::photo(scene, f, [colors[0], colors[1], f.palette.background]);
         if step >= 1.0 {
@@ -411,7 +531,12 @@ impl Visualizer for Slideshow {
     }
 
     fn rest(&mut self) {
-        // La prochaine image sera celle qui suit la dernière vue.
+        // La prochaine image sera celle qui suit la dernière vue. En pause, la même revient, telle quelle.
+        if self.shown.is_some() {
+            self.next = self.at + usize::from(!self.held);
+            self.plan = if self.held { self.auto } else { None };
+        }
+        self.memory.save();
         (self.shown, self.previous, self.ready, self.loading) = (None, None, None, None);
         self.pile = None;
         self.age = f32::MAX / 4.0;
@@ -428,13 +553,13 @@ impl Visualizer for Slideshow {
                 (_, true) => "Préparation…",
                 _ => "Aucune image lisible dans ce dossier",
             };
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                text,
-                FontId::proportional(18.0),
-                Color32::from_gray(170),
-            );
+            // Le panneau peut être étroit : le message passe à la ligne au lieu d'être coupé.
+            let gray = Color32::from_gray(170);
+            let width = (rect.width() - 24.0).max(40.0);
+            let mut job = egui::text::LayoutJob::simple(text.into(), FontId::proportional(18.0), gray, width);
+            job.halign = egui::Align::Center;
+            let g = ui.painter().layout_job(job);
+            ui.painter().galley(rect.center() - vec2(0.0, g.size().y / 2.0), g, gray);
             return;
         }
         if o.slideshow_title && !f.title.is_empty() {
@@ -486,9 +611,152 @@ mod tests {
         for (i, (name, list)) in SHELVES.iter().enumerate() {
             assert!(list.iter().all(|v| (NEEDS[v - 1] & SMALL != 0) == (i + 2 >= SHELVES.len())), "{name}");
         }
-        for (list, needs) in [(&WITH[..], 0), (&WITHOUT, 0), (&MANY, SMALL)] {
-            assert!(list.iter().all(|s| *s < gpu::EFFECTS && NEEDS[*s] & SMALL == needs), "{list:?}");
+        for list in [&WITH[..], &WITHOUT] {
+            assert!(list.iter().all(|s| *s < gpu::EFFECTS && NEEDS[*s] & SMALL == 0), "{list:?}");
         }
+    }
+
+    /// Un dossier d'images minuscules et de quoi le montrer.
+    fn folder(count: u8) -> (tempfile::TempDir, crate::Options) {
+        let d = tempfile::tempdir().unwrap();
+        for i in 0..count {
+            let img = image::RgbaImage::from_pixel(48, 32, image::Rgba([40 + i * 20, 90, 160, 255]));
+            img.save(d.path().join(format!("{i}.png"))).unwrap();
+        }
+        let options = crate::Options {
+            slideshow_dir: Some(d.path().into()),
+            slideshow_secs: 3.0,
+            slideshow_memory: Some(d.path().join("memoire.bin")),
+            ..Default::default()
+        };
+        (d, options)
+    }
+
+    /// Joue jusqu'à ce que `count` images soient passées ; rend le rang de chacune et son effet.
+    fn play(s: &mut Slideshow, o: &crate::Options, among: Among, count: usize) -> Vec<(usize, usize)> {
+        let sound = m36_analyse::SoundFrame::default();
+        let look = crate::Look { among, ..Default::default() };
+        let (mut out, start) = (Vec::new(), std::time::Instant::now());
+        while out.len() < count && start.elapsed().as_secs() < 40 {
+            let f = Frame { dt: 1.0, ..crate::engine::bench::frame(1.0, &sound, o, look, 0) };
+            let shown = s.count;
+            s.shader(&f);
+            if s.count != shown {
+                out.push((s.at, s.last.unwrap()));
+            } else if s.ready.is_none() {
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn an_image_never_comes_back_with_the_same_effect() {
+        let (_d, o) = folder(5);
+        let mut last = [usize::MAX; 5];
+        let mut kinds = std::collections::HashSet::new();
+        let mut at = None;
+        // Trois lancements de suite : la mémoire passe de l'un à l'autre.
+        for run in 0..3 {
+            let mut s = Slideshow::default();
+            let seen = play(&mut s, &o, usual(), 25);
+            assert_eq!(seen.len(), 25);
+            // Le premier part de la première image ; les suivants reprennent après la dernière vue.
+            assert_eq!(seen[0].0, at.map_or(0, |a: usize| (a + 1) % 5), "lancement {run}");
+            at = seen.last().map(|s| s.0);
+            for (image, style) in seen {
+                assert_ne!(last[image], style, "image {image}, lancement {run}");
+                assert!(has(usual(), style + 1));
+                last[image] = style;
+                kinds.insert(style);
+            }
+        }
+        assert!(kinds.len() >= 25, "{} effets en 75 images", kinds.len());
+    }
+
+    #[test]
+    fn only_ticked_effects_come_up() {
+        let (_d, o) = folder(5);
+        let mut s = Slideshow::default();
+        // « Liquide », « Mur de blocs 3D » et « Collage », qui montre plusieurs images.
+        let among = 1 << 25 | 1 << 9 | 1 << 28;
+        let seen = play(&mut s, &o, among, 12);
+        assert!(seen.iter().all(|s| [24, 8, 27].contains(&s.1)), "{seen:?}");
+        // Un effet qui veut un sujet sert quand même s'il est seul coché.
+        let seen = play(&mut s, &o, 1 << 7, 3);
+        assert!(seen.iter().all(|s| s.1 == 6), "{seen:?}");
+        // Dans un petit dossier, les effets à plusieurs images laissent la place.
+        assert!(candidates(usual(), true, false, 2).iter().all(|s| NEEDS[*s] & SMALL == 0));
+        assert!(candidates(usual(), true, true, 2).iter().all(|s| NEEDS[*s] & SMALL != 0));
+        assert_eq!(candidates(0, true, true, 0).len(), gpu::EFFECTS);
+    }
+
+    /// Les cartes ne suivent jamais la musique ; seul le cercle du tapis le fait.
+    #[test]
+    fn cards_never_follow_the_music() {
+        let poses = include_str!("shaders/photo/poses.wgsl");
+        let table = include_str!("shaders/photo/table.wgsl");
+        for word in ["u.beat", "u.bass", "u.energy", "u.up", "band(", "wave(", "peak("] {
+            assert!(!poses.contains(word), "{word} dans les effets de pose");
+            assert_eq!(table.matches(word).count(), usize::from(word == "band("), "{word} dans la table");
+        }
+        // Autant d'effets écrits que de noms, tous tirés, jamais deux fois de suite le même.
+        assert!(poses.contains(&format!("case {}:", POSES.len() - 2)) && !poses.contains("case 13"));
+        let mut cards = Deal::with(9);
+        let all: Vec<usize> = (0..POSES.len()).collect();
+        let (mut last, mut seen) = (0, std::collections::HashSet::new());
+        for _ in 0..60 {
+            let pose = cards.draw(&all, &[last]).unwrap();
+            assert_ne!(pose, last);
+            last = pose;
+            seen.insert(pose);
+        }
+        assert_eq!(seen.len(), POSES.len());
+        // Le temps de voir l'effet avant la carte suivante.
+        assert!(gap(TABLE, 1.0)[0] > 5.3 + 1.3 + 1.3);
+    }
+
+    /// Musique arrêtée : ni changement d'image, ni mouvement, même longtemps après.
+    #[test]
+    fn nothing_moves_while_the_music_is_held() {
+        let (_d, o) = folder(5);
+        let mut s = Slideshow::default();
+        play(&mut s, &o, usual(), 3);
+        let sound = m36_analyse::SoundFrame::default();
+        let look = crate::Look { among: usual(), ..Default::default() };
+        let still = Frame {
+            dt: 0.0,
+            held: true,
+            playing: false,
+            ..crate::engine::bench::frame(1.0, &sound, &o, look, 0)
+        };
+        let (image, style) = (s.at, s.last);
+        // Les images déjà demandées finissent d'arriver ; ensuite, plus rien ne bouge.
+        let settled = |s: &Slideshow| {
+            s.ready.is_some() && s.pile.as_ref().is_none_or(|p| p.ready() == super::super::photo::PILE)
+        };
+        for _ in 0..4000 {
+            s.shader(&still);
+            if settled(&s) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let first = s.shader(&still).unwrap().uniforms;
+        for _ in 0..4000 {
+            let now = s.shader(&still).unwrap().uniforms;
+            assert!(bytemuck::bytes_of(&now) == bytemuck::bytes_of(&first));
+        }
+        // La vue fermée puis rouverte en pause montre la même image, avec le même effet.
+        s.rest();
+        for _ in 0..4000 {
+            s.shader(&still);
+            if s.shown.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!((s.at, s.last), (image, style));
     }
 
     /// Chaque effet dit vrai sur les images dont il a besoin.

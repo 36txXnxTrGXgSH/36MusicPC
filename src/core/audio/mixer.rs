@@ -4,6 +4,7 @@ use super::blips::{Blips, Voice};
 use super::dsp::{AtomicF32, Biquad, Equalizer, Limiter, volume_curve};
 use super::scratch::{Feed, Platter, Scratch};
 use super::tap::Tap;
+use parking_lot::Mutex;
 use rtrb::{Consumer, Producer};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -65,6 +66,10 @@ pub struct MasterShared {
     pub eq: [AtomicF32; 10],
     pub preamp: AtomicF32,
     pub recording: AtomicBool,
+    /// Où copier le son pendant une diffusion sur le réseau.
+    pub cast: Mutex<Option<Producer<f32>>>,
+    /// L'appareil joue : l'ordinateur se tait.
+    pub casting: AtomicBool,
     pub underruns: AtomicU32,
     /// Sons brefs posés sur la musique : jeux et calage.
     pub blips: Blips,
@@ -85,6 +90,8 @@ impl Default for MasterShared {
             eq: Default::default(),
             preamp: AtomicF32::new(1.0),
             recording: AtomicBool::new(false),
+            cast: Mutex::new(None),
+            casting: AtomicBool::new(false),
             underruns: AtomicU32::new(0),
             blips: Blips::default(),
         }
@@ -386,8 +393,14 @@ impl Mixer {
         if self.master.recording.load(Ordering::Relaxed) {
             let _ = self.recorder.push_entire_slice(out);
         }
+        // Sans attendre : le verrou n'est pris ailleurs qu'au début et à la fin d'une diffusion.
+        if let Some(mut c) = self.master.cast.try_lock()
+            && let Some(c) = c.as_mut()
+        {
+            let _ = c.push_entire_slice(out);
+        }
         self.voice.play(&self.master.blips, out, self.rate);
-        let mute = self.master.mute.load(Ordering::Relaxed);
+        let mute = self.master.mute.load(Ordering::Relaxed) || self.master.casting.load(Ordering::Relaxed);
         let target = if mute { 0.0 } else { volume_curve(self.master.volume.get()) };
         if self.volume == target && target == 1.0 {
             return;

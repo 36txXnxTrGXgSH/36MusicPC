@@ -41,9 +41,10 @@ impl App {
         }
         lines.push(match &v.map {
             Some(m) => format!(
-                "carte : {:.1} bpm ({:.0} %), temps {}, mesure {}",
+                "carte : {:.1} bpm (sûr à {:.0} %, ici {:.0} %), temps {}, mesure {}",
                 m.bpm,
                 m.steady * 100.0,
+                v.moment.trust * 100.0,
                 v.moment.beat + 1,
                 v.moment.bar + 1
             ),
@@ -61,6 +62,16 @@ impl App {
                 .map_or(String::new(), |n| format!(" → {} dans {:.0} s", n.name().to_lowercase(), m.next_in));
             lines.push(format!("passage : {}{next}", m.mood.name().to_lowercase()));
         }
+        let e = &f.feel;
+        lines.push(format!(
+            "tension {:.0} % · drop {:.0} % · pause {:.0} % · voix {:.0} %",
+            e.tension * 100.0,
+            e.impact * 100.0,
+            e.hush * 100.0,
+            e.voice * 100.0
+        ));
+        let style = m36_analyse::Style::ALL.get(f.style as usize).copied().unwrap_or_default();
+        lines.push(format!("style : {} · basse n° {}", style.name().to_lowercase(), f.low_count));
         let key = key_name(f.key);
         lines.push(format!("tonalité : {}", if key.is_empty() { "—" } else { &key }));
 

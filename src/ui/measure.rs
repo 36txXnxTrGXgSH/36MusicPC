@@ -256,7 +256,7 @@ fn effects(wanted: &str) -> Vec<Step> {
     all
 }
 
-/// Animations au choix, en qualité automatique : `M36_VUES=plage,train`. Chacune est relevée deux fois
+/// Animations au choix, en qualité automatique : `M36_VUES=plage,train+texte`. Chacune est relevée deux fois
 /// de suite : la mémoire prise par sa construction doit être rendue à la seconde.
 fn views(wanted: &str) -> Vec<Step> {
     let mut all: Vec<Step> = steps().into_iter().take(1).collect();
@@ -273,7 +273,8 @@ fn views(wanted: &str) -> Vec<Step> {
         all.push(step(
             id.clone(),
             Box::new(move |a, _| {
-                a.choose_visual(&id);
+                a.config.ui.text.on = id.ends_with("+texte");
+                a.choose_visual(id.trim_end_matches("+texte"));
                 a.go(View::Visual);
             }),
         ));

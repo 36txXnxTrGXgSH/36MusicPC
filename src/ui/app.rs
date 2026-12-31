@@ -129,6 +129,8 @@ pub struct App {
     measure: Option<crate::measure::Measure>,
     pub loading: crate::loading::Loading,
     pub looks_open: bool,
+    pub mini: crate::mini::Mini,
+    pub ranks: crate::rank::Ranks,
     /// Temps des visualiseurs, selon la vitesse choisie.
     pub visual_time: f64,
     /// Dossier du diaporama, ses images et l'heure de lecture.
@@ -248,6 +250,7 @@ impl App {
         analyzer::start(&o.library, analysis.clone());
         let themes = ThemeStore::load(&o.library.paths.themes());
         let theme = themes.resolve(&o.config.ui.theme, true);
+        let ranks = crate::rank::Ranks::new(&theme, o.config.ui.quality_colors);
         let engine = Engine::new(m36_visuals::registry());
         let mut vue = crate::vue::View::new(
             Listener::start(player.engine().tap.clone()),
@@ -332,6 +335,8 @@ impl App {
             measure: o.measure.map(|d| crate::measure::Measure::new(d, o.born, card)),
             loading: Default::default(),
             looks_open: false,
+            mini: Default::default(),
+            ranks,
             visual_time: 0.0,
             gallery: Default::default(),
             opened: None,
@@ -808,18 +813,24 @@ impl App {
             self.artist = (artist_name, self.snapshot.version, i);
         }
         let cover = track.as_ref().and_then(|t| self.covers.track(t, true));
+        let mut text = self.text_settings(cover.map(|c| c.dominant));
+        // Ni sur le terrain d'un jeu, ni sur une pochette imposée.
+        text.text.on &= forced.is_none() && self.view != View::Game;
         let options = m36_visuals::Options {
             slideshow_dir: self.config.ui.slideshow_dir.clone(),
             slideshow_secs: self.config.ui.slideshow_secs,
             slideshow_on_beat: self.config.ui.slideshow_on_beat,
             slideshow_first: self.config.ui.slideshow_first.clone(),
+            slideshow_memory: (!self.trial()).then(|| self.library.paths.slideshow()),
             slideshow_title: self.config.ui.slideshow_title,
             particles: self.config.ui.particles,
             transition: self.config.ui.transition,
+            react: self.config.ui.react,
+            text,
         };
         // En pause, le temps des animations ralentit puis s'arrête.
-        let life = self.vue.life * self.vue.life;
-        self.visual_time += f64::from(self.dt * life);
+        let dt = self.dt * self.flow();
+        self.visual_time += f64::from(dt);
         let dominant = cover.map(|c| c.dominant);
         let staged = scene.name == self.scene_name().unwrap_or_default();
         let (look, palette, speed) =
@@ -831,7 +842,7 @@ impl App {
                 [p.accent, p.secondary, p.background] = c.map(crate::looks::rgb);
             }
             let k = Look { variant: l.variant, intensity: look.intensity * l.intensity, ..look };
-            (k, p, speed * l.speed * life)
+            (k, p, speed * l.speed)
         };
         let taken = still || forced.is_some() || self.view == View::Game;
         let hand =
@@ -841,7 +852,9 @@ impl App {
         let empty = "Rien en lecture";
         let frame = m36_visuals::Frame {
             sound: &self.vue.sound.frame,
-            dt: self.dt,
+            dt,
+            real: self.dt,
+            held: self.held(),
             time: self.visual_time,
             playing: self.state.playing,
             position: self.place,
@@ -869,7 +882,7 @@ impl App {
         };
         let mut engine = std::mem::take(&mut self.engine);
         engine.paint(ui, rect, &scene, &frame, &looks);
-        self.animated |= engine.fading || (engine.animated && life > 0.0) || self.turntable.busy();
+        self.animated |= engine.fading || (engine.animated && dt > 0.0) || self.turntable.busy();
         self.engine = engine;
         self.fader_bar(ui, rect, hand);
         self.vue.rect = Some(rect);
@@ -888,11 +901,16 @@ impl App {
             self.theme = self.themes.resolve(&key.0, dark);
             self.theme.apply(ctx);
             self.theme_key = Some(key);
+            self.sync_ranks();
         }
         let zoom = self.config.ui.scale.clamp(0.8, 2.0);
         if (ctx.zoom_factor() - zoom).abs() > 0.001 {
             ctx.set_zoom_factor(zoom);
         }
+    }
+
+    pub fn sync_ranks(&mut self) {
+        self.ranks = crate::rank::Ranks::new(&self.theme, self.config.ui.quality_colors);
     }
 
     pub fn refresh_theme(&mut self) {
@@ -903,8 +921,11 @@ impl App {
         // Pendant l'écoute vocale, le volume baissé n'est pas celui de l'utilisateur.
         if !self.assistant.view().listening {
             let a = &mut self.config.audio;
-            (a.volume, a.mute, a.shuffle, a.repeat) =
-                (self.state.volume, self.state.mute, self.state.shuffle, self.state.repeat);
+            (a.shuffle, a.repeat) = (self.state.shuffle, self.state.repeat);
+            // Pendant une diffusion, c'est le volume de l'appareil.
+            if self.player.cast.volume().is_none() {
+                (a.volume, a.mute) = (self.state.volume, self.state.mute);
+            }
             // La vitesse d'une partie n'est pas un réglage de l'auditeur.
             a.tempo = self.arcade.tempo.unwrap_or(self.state.tempo);
         }
@@ -1034,6 +1055,11 @@ impl eframe::App for App {
             );
         }
         self.covers.poll();
+        // Réduite, la fenêtre n'est appelée que pour le mini lecteur : rien d'autre à dessiner.
+        if self.mini.open && ctx.input(|i| i.viewport().visible()) == Some(false) {
+            self.show_mini(&ctx);
+            return;
+        }
         self.breathe();
         self.listen();
         self.moving = std::mem::take(&mut self.animated);
@@ -1061,6 +1087,7 @@ impl eframe::App for App {
             Mode::Classic => self.classic(ui),
             Mode::Touch => self.touch_mode(ui),
         }
+        self.show_mini(&ctx);
         self.show_dialog(&ctx);
         if !self.arcade.playing() {
             self.show_loading(&ctx);
@@ -1088,6 +1115,7 @@ impl eframe::App for App {
         self.scan.cancel.store(true, Ordering::Relaxed);
         self.player.stop_recording();
         self.close_film();
+        self.engine.rest();
         if let Some(m) = &mut self.measure {
             m.finish();
         }

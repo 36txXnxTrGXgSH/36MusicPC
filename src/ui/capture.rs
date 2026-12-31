@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::dialogs::Dialog;
 use crate::model::{GroupKind, View};
 use crate::settings::Tab;
-use m36_core::config::Mode;
+use m36_core::config::{Mode, VisualLook};
 use m36_core::playback::queue::Repeat;
 use m36_core::playback::{Command, PlaybackController};
 use m36_jeux::aim::Style;
@@ -126,6 +126,27 @@ impl Capture {
             Box::new(|a| {
                 a.loading.done = None;
                 a.dialog = Some(Dialog::palette());
+            }),
+        );
+        add(
+            "diffuser",
+            Box::new(|a| {
+                use m36_core::cast::{Device, Near, Way};
+                let d = |name: &str, detail: &str, way, near| Device {
+                    id: name.into(),
+                    name: name.into(),
+                    detail: detail.into(),
+                    way,
+                    near,
+                };
+                a.player.cast.show_example(vec![
+                    d("Télévision du salon", "Exemple", Way::Wifi, Near::Ready),
+                    d("Enceinte de la cuisine", "Exemple", Way::Wifi, Near::Ready),
+                    d("Enceinte nomade", "Déjà associé", Way::Bluetooth, Near::Known),
+                    d("Casque", "À proximité, pas encore associé", Way::Bluetooth, Near::New),
+                    d("Haut-parleurs", "Sortie habituelle de Windows", Way::Windows, Near::Ready),
+                ]);
+                a.dialog = Some(Dialog::Cast);
             }),
         );
         add("egaliseur", Box::new(|a| a.dialog = Some(Dialog::Equalizer)));
@@ -258,6 +279,23 @@ impl Capture {
         );
         add("apparence-vinyle", Box::new(|a| a.choose_visual("vinyle")));
         add("apparence-diaporama", Box::new(|a| a.choose_visual("diaporama")));
+        for (name, visual, style, on) in [
+            ("apparence-texte", "texte", 2, false),
+            ("texte-photo", "diaporama", 2, true),
+            ("texte-ambiance", "ambiance", 9, true),
+        ] {
+            add(
+                name,
+                Box::new(move |a| {
+                    a.choose_visual(visual);
+                    a.looks_open = visual != "ambiance";
+                    let look = VisualLook { variant: style, ..a.look("texte") };
+                    a.config.ui.looks.insert("texte".into(), look);
+                    (a.config.ui.text.on, a.config.ui.text.words) = (on, "Minuit, Rythme, Lumière".into());
+                }),
+            );
+        }
+        add("sans-texte", Box::new(|a| a.config.ui.text = Default::default()));
         add("controle", Box::new(|a| (a.looks_open, a.vue.control) = (false, true)));
         add("fin-controle", Box::new(|a| a.vue.control = false));
         add("fin-apparence", Box::new(|a| a.looks_open = false));

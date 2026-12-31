@@ -5,6 +5,7 @@ mod avatar;
 mod cards;
 mod climate;
 mod cue;
+pub mod deal;
 pub mod engine;
 pub mod film;
 pub mod glisse;
@@ -16,6 +17,7 @@ pub mod pictures;
 mod platform;
 pub mod slideshow;
 pub mod subject;
+pub mod text;
 pub mod vinyl;
 mod vu;
 mod world;
@@ -34,6 +36,8 @@ pub struct Palette {
     pub background: Color32,
     pub surface: Color32,
     pub text: Color32,
+    /// Titre en cours : il peut dire la qualité du fichier.
+    pub title: Color32,
     pub text_dim: Color32,
     pub accent: Color32,
     pub secondary: Color32,
@@ -54,10 +58,16 @@ pub struct Options {
     pub slideshow_on_beat: bool,
     /// Image par laquelle commencer.
     pub slideshow_first: Option<PathBuf>,
+    /// Fichier où retenir ce que chaque image a porté.
+    pub slideshow_memory: Option<PathBuf>,
     pub slideshow_title: bool,
     /// Indices dans `slideshow::PARTICLES` et `TRANSITIONS` ; `None` varie à chaque image.
     pub particles: Option<usize>,
     pub transition: Option<usize>,
+    /// Montées, drops, pauses et souffle du morceau agissent sur toutes les animations.
+    pub react: bool,
+    /// Mots posés sur les animations, et ceux de l'animation « Texte ».
+    pub text: text::Settings,
 }
 
 /// Apparence choisie pour un visualiseur ; ses couleurs sont déjà dans la palette.
@@ -67,6 +77,14 @@ pub struct Look {
     pub intensity: f32,
     /// Couleurs prises dans l'image montrée plutôt que dans la palette.
     pub from_image: bool,
+    /// Effets que le choix automatique peut prendre.
+    pub among: deal::Among,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { variant: 0, intensity: 1.0, from_image: false, among: deal::Among::MAX }
+    }
 }
 
 /// Le disque du vinyle sous la main.
@@ -94,7 +112,13 @@ pub struct Hand {
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
     pub sound: &'a SoundFrame,
+    /// Temps passé depuis l'image précédente, pour les animations : il ralentit puis s'arrête avec
+    /// la musique. Tout ce qui bouge avance avec lui.
     pub dt: f32,
+    /// Le même à la montre, pour ce qui doit finir même en pause : fondus, paroles, assistant.
+    pub real: f32,
+    /// La musique est arrêtée : rien de nouveau ne commence, ni image, ni mot, ni variante.
+    pub held: bool,
     pub time: f64,
     pub playing: bool,
     pub position: f64,
@@ -204,6 +228,15 @@ pub trait Visualizer: Send {
     fn variants(&self) -> &'static [&'static str] {
         &[]
     }
+    /// Vrai si la première variante est un choix automatique parmi les autres, fait par l'animation.
+    fn varies(&self) -> bool {
+        false
+    }
+    /// Variantes cochées d'office pour le choix automatique, un bit par rang.
+    fn usual(&self) -> deal::Among {
+        let all = self.variants().len();
+        (usize::from(self.varies())..all).fold(0, |m, i| m | 1 << i)
+    }
     /// Part calculée par la carte graphique, s'il y en a une.
     fn shader(&mut self, _: &Frame<'_>) -> Option<gpu::Shader> {
         None
@@ -256,6 +289,7 @@ pub fn registry() -> Vec<Box<dyn Visualizer>> {
         Box::new(platform::Platform::default()),
         Box::new(ShaderVisual::new(Kind::Retro)),
         Box::new(slideshow::Slideshow::default()),
+        Box::new(text::TextVisual::default()),
         Box::new(lyrics::LyricsView::default()),
         Box::new(cards::ArtistCard),
         Box::new(cards::RadioCard),
@@ -303,6 +337,45 @@ mod tests {
         let unique: std::collections::HashSet<_> = ids.iter().collect();
         assert_eq!(unique.len(), ids.len());
         assert!(ids.len() >= 10 && ids[0] == "pochette");
+    }
+
+    /// Musique arrêtée, aucune animation n'envoie une image différente de la précédente.
+    #[test]
+    fn everything_stands_still_when_the_music_is_held() {
+        let (options, sound) = (Options::default(), SoundFrame::default());
+        for v in &mut registry() {
+            let id = v.info().id;
+            for variant in 0..v.variants().len().clamp(1, 3) {
+                let look = Look { variant, ..Default::default() };
+                let moving = engine::bench::frame(9.0, &sound, &options, look, 0);
+                for _ in 0..20 {
+                    v.shader(&moving);
+                }
+                let still = Frame { dt: 0.0, held: true, playing: false, ..moving };
+                v.shader(&still);
+                let Some(first) = v.shader(&still).map(|s| s.uniforms) else { continue };
+                for _ in 0..200 {
+                    let now = v.shader(&still).unwrap().uniforms;
+                    assert!(bytemuck::bytes_of(&now) == bytemuck::bytes_of(&first), "{id} {variant}");
+                }
+            }
+        }
+    }
+
+    /// Les nombres annoncés aux visiteurs sont les vrais.
+    #[test]
+    fn the_readme_counts_what_exists() {
+        let all = registry();
+        let variants: usize = all.iter().map(|v| v.variants().len()).sum();
+        let effects = crate::text::EFFECTS.len();
+        let read = |name: &str| {
+            std::fs::read_to_string(std::path::Path::new("../..").join(name)).unwrap().replace("**", "")
+        };
+        let line = format!("{} animations, {variants} variantes", all.len());
+        for name in ["README.md", "docs/index.html"] {
+            assert!(read(name).contains(&line), "{name} : {line}");
+            assert!(read(name).contains(&format!("{effects} effets")), "{name} : {effects} effets de texte");
+        }
     }
 
     #[test]

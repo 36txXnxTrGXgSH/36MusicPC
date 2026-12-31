@@ -36,6 +36,12 @@ pub mod icon {
     pub const DELETE: &str = "\u{E74D}";
     pub const EDIT: &str = "\u{E70F}";
     pub const MORE: &str = "\u{E712}";
+    pub const PIN: &str = "\u{E718}";
+    pub const PINNED: &str = "\u{E840}";
+    pub const LOCK: &str = "\u{E72E}";
+    pub const CAST: &str = "\u{EC15}";
+    pub const BLUETOOTH: &str = "\u{E702}";
+    pub const SPEAKER: &str = "\u{E7F5}";
     pub const BACK: &str = "\u{E72B}";
     pub const FORWARD: &str = "\u{E72A}";
     pub const FOLDER: &str = "\u{E8B7}";

@@ -5,6 +5,7 @@ use crate::app::App;
 use crate::extract::{Timeline, timeline};
 use crate::fonts::{bold, icon, icons};
 use crate::model::{GroupKind, View, group_key};
+use crate::rank::Rank;
 use crate::theme::{Controls, Theme, mix};
 use crate::widgets::{self, line};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
@@ -38,6 +39,8 @@ enum Page {
 enum Target {
     Open(Page),
     Variant(&'static str, usize),
+    /// Une autre variante à chaque passage du morceau.
+    Turns(&'static str),
     Do(Action),
     /// Lire la page entière à partir de ce titre.
     Play(usize),
@@ -57,6 +60,7 @@ struct Entry {
     cover: Option<String>,
     track: Option<i64>,
     target: Target,
+    rank: Option<Rank>,
 }
 
 struct Level {
@@ -161,7 +165,7 @@ fn angle_delta(from: f32, to: f32) -> f32 {
 }
 
 fn entry(label: impl Into<String>, target: Target) -> Entry {
-    Entry { label: label.into(), detail: String::new(), cover: None, track: None, target }
+    Entry { label: label.into(), detail: String::new(), cover: None, track: None, target, rank: None }
 }
 
 impl App {
@@ -184,6 +188,7 @@ impl App {
                 entry("Mélanger tout", Target::Do(Action::ShuffleAll)),
                 open("Visualiseur", Page::Visuals),
                 entry("Jeux", Target::Do(Action::Game)),
+                entry("Diffuser sur un appareil", Target::Do(Action::Cast)),
                 open("Thème", Page::Themes),
                 entry("Parler à l'assistant", Target::Do(Action::Voice)),
                 entry("Plein écran", Target::Do(Action::Fullscreen)),
@@ -198,6 +203,7 @@ impl App {
                     cover: g.cover.clone(),
                     track: None,
                     target: Target::Open(Page::Tracks(View::Group(*k, g.key.clone()), g.title.clone())),
+                    rank: g.rank,
                 })
                 .collect(),
             Page::Playlists => self
@@ -216,6 +222,7 @@ impl App {
                         cover: t.cover.clone(),
                         track: Some(t.id),
                         target: Target::Play(i),
+                        rank: Some(Rank::of(t)),
                     })
                     .collect()
             }
@@ -267,7 +274,9 @@ impl App {
             }
             Page::Variants(id) => {
                 let names = self.variants_of(id);
-                names.iter().enumerate().map(|(i, n)| entry(*n, Target::Variant(id, i))).collect()
+                let all = names.iter().enumerate().map(|(i, n)| entry(*n, Target::Variant(id, i)));
+                let auto = (!self.varies(id)).then(|| entry("Automatique", Target::Turns(id)));
+                auto.into_iter().chain(all).collect()
             }
             Page::Actions(id) => {
                 let Some(t) = self.snapshot.get(*id).cloned() else { return Vec::new() };
@@ -432,7 +441,7 @@ impl App {
             if on {
                 ui.painter().rect_filled(line_rect.shrink2(vec2(6.0, 1.0)), t.corner(), t.primary);
             }
-            let color = if on { t.on(t.primary) } else { t.text };
+            let color = if on { t.on(t.primary) } else { self.ranks.or(e.rank, t.text) };
             let sub = if on { mix(t.primary, color, 0.82) } else { t.text_dim };
             let mut x = body.left() + 20.0;
             if e.cover.is_some()
@@ -442,6 +451,9 @@ impl App {
                 let c = Rect::from_min_size(pos2(x - 6.0, y + row * 0.1), Vec2::splat(row * 0.8));
                 let img = self.covers.get(e.cover.as_deref(), false);
                 widgets::cover(ui, t, c, img, t.radius * 0.5);
+                if let Some(q) = self.ranks.edge(e.rank).filter(|_| e.track.is_none()) {
+                    crate::classic::edge(ui, c, false, t.radius * 0.5, q, 1.5);
+                }
                 x = c.right() + 14.0;
             }
             let more = matches!(e.target, Target::Open(_));
@@ -520,7 +532,8 @@ impl App {
                 None => ("Rien en lecture".into(), String::new()),
             };
             let w = rect.width() - 30.0;
-            centered(ui, pos2(x, top), w, &title, bold(size), t.text);
+            let color = self.ranks.or(s.track.as_ref().map(|t| Rank::of(t)), t.text);
+            centered(ui, pos2(x, top), w, &title, bold(size), color);
             centered(
                 ui,
                 pos2(x, top + size * 1.4),
@@ -846,8 +859,10 @@ impl App {
             Target::Visual(id) => {
                 self.choose_visual(id);
                 let varied = !self.variants_of(id).is_empty();
-                let (page, index) =
-                    if varied { (Page::Variants(id), self.look(id).variant) } else { (Page::Playing, 0) };
+                let look = self.look(id);
+                // Sans choix automatique à elle, l'animation en a un en tête de liste.
+                let index = if look.auto { 0 } else { look.variant + usize::from(!self.varies(id)) };
+                let (page, index) = if varied { (Page::Variants(id), index) } else { (Page::Playing, 0) };
                 self.touch.stack.push(Level { page, index });
             }
             Target::Scene(name) => {
@@ -856,7 +871,12 @@ impl App {
                 self.touch.stack.push(Level { page: Page::Playing, index: 0 });
             }
             Target::Variant(id, variant) => {
-                let look = m36_core::config::VisualLook { variant, ..self.look(id) };
+                let look = m36_core::config::VisualLook { variant, auto: false, ..self.look(id) };
+                self.config.ui.looks.insert(id.into(), look);
+                self.touch.stack.push(Level { page: Page::Playing, index: 0 });
+            }
+            Target::Turns(id) => {
+                let look = m36_core::config::VisualLook { auto: true, ..self.look(id) };
                 self.config.ui.looks.insert(id.into(), look);
                 self.touch.stack.push(Level { page: Page::Playing, index: 0 });
             }

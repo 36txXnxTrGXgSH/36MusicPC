@@ -115,7 +115,9 @@ impl App {
                         c.track.as_ref().map_or(("Platine vide", "Choisissez un titre ci-dessous"), |x| {
                             (&x.title, &x.artist)
                         });
-                    line(ui, art.right_top() + vec2(10.0, 3.0), room, title, bold(t.font_size), t.text);
+                    let rank = c.track.as_ref().map(|x| crate::rank::Rank::of(x));
+                    let color = self.ranks.or(rank, t.text);
+                    line(ui, art.right_top() + vec2(10.0, 3.0), room, title, bold(t.font_size), color);
                     line(
                         ui,
                         art.right_top() + vec2(10.0, 5.0 + t.font_size * 1.4),

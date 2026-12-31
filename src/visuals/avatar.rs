@@ -39,7 +39,7 @@ impl Visualizer for Face {
             AvatarState::Speaking => ((t * 11.0).sin().abs() * 0.6 + 0.1, 0.3, 0.0, 0.95),
             AvatarState::Feeling(v) => (0.05, v, 0.0, 0.8 + 0.2 * v.abs()),
         };
-        let ease = (f.dt * 9.0).min(1.0);
+        let ease = (f.real * 9.0).min(1.0);
         self.mouth += (mouth - self.mouth) * ease;
         self.smile += (smile - self.smile) * ease;
         self.look += (look - self.look) * ease;

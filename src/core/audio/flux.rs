@@ -12,7 +12,7 @@ use symphonia::core::io::MediaSource;
 
 const TIMEOUT: Duration = Duration::from_secs(4);
 
-fn is_local(ip: IpAddr) -> bool {
+pub(crate) fn is_local(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
         IpAddr::V6(v) => v.is_loopback() || v.is_unique_local() || v.is_unicast_link_local(),
@@ -114,12 +114,24 @@ fn connect(url: &str) -> Result<(Body, Option<&'static str>)> {
         u.path, u.host
     );
     stream.write_all(request.as_bytes())?;
+    let (status, body, ext) = head(stream)?;
+    if status != 200 {
+        return Err(CoreError::Decode(format!("réponse du flux : {status}")));
+    }
+    Ok((body, ext))
+}
+
+/// Réponse d'un appareil du réseau local : son code, puis son contenu.
+pub(crate) fn reply(stream: TcpStream) -> Result<(u16, impl Read)> {
+    head(stream).map(|(status, body, _)| (status, body))
+}
+
+fn head(stream: TcpStream) -> Result<(u16, Body, Option<&'static str>)> {
     let mut reader = BufReader::new(stream);
     let (mut text, started) = (String::new(), Instant::now());
     line(&mut reader, &mut text)?;
-    if text.split_whitespace().nth(1) != Some("200") {
-        return Err(CoreError::Decode(format!("réponse du flux : {}", text.trim())));
-    }
+    let status = text.split_whitespace().nth(1).and_then(|s| s.parse().ok());
+    let status = status.ok_or_else(|| CoreError::Decode(format!("réponse : {}", text.trim())))?;
     let (mut chunked, mut ext) = (false, None);
     loop {
         if line(&mut reader, &mut text)? == 0 || text.trim().is_empty() {
@@ -137,7 +149,7 @@ fn connect(url: &str) -> Result<(Body, Option<&'static str>)> {
         }
         chunked |= lower.starts_with("transfer-encoding:") && lower.contains("chunked");
     }
-    Ok((Body { inner: reader, chunk: chunked.then_some(0) }, ext))
+    Ok((status, Body { inner: reader, chunk: chunked.then_some(0) }, ext))
 }
 
 /// Un fil lit et décode ; le moteur ne prend que ce qui est prêt, sans jamais attendre.

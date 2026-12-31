@@ -422,3 +422,26 @@ Vinyle pendant un scratch complet, en 3440 × 1440 : 0,82 à 1,05 ms, soit 6,3 %
 Dans l'application, fenêtre de 1360 × 820, qualité « Automatique », carte presque au ralenti (10 à 35 % de sa fréquence) : Sous le ciel 3 à 8 %, Train 7 à 9 %, Plage 8 à 11 %, Vinyle 4 à 5 %. Ces trois paysages ont le même budget que les mondes 3D (`LANDSCAPES`, `engine/mod.rs`). Mémoire : 115 à 165 Mo, avec une pointe de 250 à 290 Mo pendant qu'une animation se construit.
 
 Essais : 299 réussis, 6 épreuves longues, 115 gestes joués dans l'application, dont 13 sur le vinyle (souris et tactile simulé).
+
+## 17. Version 1.9.0 : texte, événements du morceau
+
+- **Texte animé** : `specs/texte.md`. **Montées, drops, style, confiance du tempo, voix écartée** : `specs/rythme.md`.
+- **Éventail de cartes** : les cartes ne tremblent plus et ne battent plus. Seul le halo autour de la carte choisie suit la musique (0,65 ms).
+- **Mesure plus sévère** : `gpu_animations` suit quarante secondes de musique et retient les moments lourds, au lieu du dernier relevé. Trois pics de la 1.8.0 étaient passés inaperçus :
+
+| Animation, 3440 × 1440 | 1.8.0, au plus fort | 1.9.0 | Ce qui a changé |
+|---|---|---|---|
+| Affiches : Mur de rue | 1,94 ms | 1,39 ms | seules les cases qui changent sont calculées |
+| Buée : Miroir essuyé | 1,87 ms | 1,41 ms | rien n'est calculé loin de la main |
+| Sous le ciel : Colline | 1,73 ms | 1,18 ms | le relief caché n'est plus calculé |
+
+Images comparées point par point avant et après : un niveau de couleur d'écart au plus. Sur le mur, d'anciennes affiches surgissaient entre deux autres pendant un collage ; les briques y restent maintenant visibles.
+
+## 18. Version 1.10.0 : invocation, poses et vraie pause
+
+- **Cercle d'incantation** et **treize poses de la table de jeu** : `specs/diaporama.md`. Au plus fort en 3440 × 1440 : 0,59 ms pour le cercle, 0,98 ms pour la table ; 1,11 ms pour l'effet le plus lourd des 54.
+- **Pause** : la fenêtre se redessine encore une fois par seconde, et chaque passage faisait avancer les animations d'un dixième de seconde. Le temps des animations s'arrête maintenant avec la musique. `everything_stands_still_when_the_music_is_held` contrôle qu'aucune animation n'envoie deux images différentes.
+- **Tirage** : au lancement, le diaporama repartait de la première image avec la même suite d'effets, donc chaque image retrouvait toujours le sien. `deal.rs` tire au hasard et garde les derniers effets de chaque image.
+- **Diffusion** : les animations suivent le son avec le retard mesuré de l'appareil (`specs/audio.md`).
+
+Essais : 349 réussis, 133 gestes joués dans l'application, dont 8 dans le mini lecteur.

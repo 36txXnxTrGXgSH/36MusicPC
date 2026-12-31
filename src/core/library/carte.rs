@@ -5,7 +5,7 @@ use crate::audio::analysis;
 use crate::{CoreError, Result};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use m36_analyse::map::{self, Builder};
-use m36_analyse::{Pulse, TrackMap};
+use m36_analyse::{Pulse, Style, TrackMap};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -15,24 +15,38 @@ use std::sync::{Arc, Weak};
 /// Cartes gardées en mémoire : le titre en cours, le suivant et les derniers écoutés.
 const KEPT: usize = 8;
 
-/// Décode et cartographie un fichier entier. `None` : trop long, trop court ou muet.
-pub fn build(path: &Path, keep_going: &dyn Fn() -> bool) -> Result<Option<TrackMap>> {
+/// Décode et cartographie un fichier entier. `None` : trop long, trop court ou muet. `genre` : étiquette
+/// du fichier ; sans elle, le style se devine au son.
+pub fn build(path: &Path, genre: &str, keep_going: &dyn Fn() -> bool) -> Result<Option<TrackMap>> {
     let mut builder: Option<Builder> = None;
     let mut secs = 0.0;
-    analysis::mono(path, keep_going, &mut |_, _, mono, rate| {
+    // L'écart entre les deux voies situe la voix : il est réduit comme `analysis::mono` réduit la somme.
+    let (mut side, mut acc, mut count) = (Vec::new(), 0f32, 0usize);
+    analysis::mono(path, keep_going, &mut |stereo, full, mono, rate| {
+        let factor = ((full as f32 / rate).round() as usize).max(1);
+        side.clear();
+        for f in stereo.as_chunks::<2>().0 {
+            acc += (f[0] - f[1]) * 0.5;
+            count += 1;
+            if count == factor {
+                side.push(acc / factor as f32);
+                (acc, count) = (0.0, 0);
+            }
+        }
         secs += mono.len() as f64 / f64::from(rate);
         if secs > map::LONGEST {
             return Err(CoreError::Invalid("morceau trop long pour une carte".into()));
         }
-        builder.get_or_insert_with(|| Builder::new(rate)).push(mono);
+        builder.get_or_insert_with(|| Builder::new(rate)).push(mono, &side);
         Ok(())
     })?;
-    Ok(builder.and_then(Builder::finish))
+    Ok(builder.and_then(|b| b.finish(Style::from_tag(genre))))
 }
 
 struct Request {
     id: i64,
     path: PathBuf,
+    genre: String,
 }
 
 type Known = Arc<Mutex<VecDeque<(i64, Option<Arc<TrackMap>>)>>>;
@@ -77,7 +91,7 @@ impl Maps {
             return m.clone();
         }
         if t.duration <= map::LONGEST {
-            let _ = self.tx.send(Request { id: t.id, path: t.path.clone() });
+            let _ = self.tx.send(Request { id: t.id, path: t.path.clone(), genre: t.genre.clone() });
         }
         None
     }
@@ -104,7 +118,7 @@ fn run(lib: &Weak<Library>, rx: &Receiver<Request>, known: &Known, current: &Ato
             let useful = || current.load(Ordering::Relaxed) == now;
             let found = match lib.map(r.id) {
                 Some(m) => Some(m),
-                None => match build(&r.path, &useful) {
+                None => match build(&r.path, &r.genre, &useful) {
                     Ok(m) => {
                         if let Some(m) = &m
                             && let Err(e) = lib.save_map(r.id, m)
@@ -130,8 +144,15 @@ fn run(lib: &Weak<Library>, rx: &Receiver<Request>, known: &Known, current: &Ato
 }
 
 /// Cale la trame en direct sur la carte : tempo, tonalité et frappes ne sont plus devinés mais connus.
-pub fn follow(frame: &mut m36_analyse::SoundFrame, map: &TrackMap, secs: f64, pulse: Pulse) {
-    frame.follow(pulse, Some((map, secs)));
+/// `style` : choisi à la main ; sinon, celui du morceau.
+pub fn follow(
+    frame: &mut m36_analyse::SoundFrame,
+    map: &TrackMap,
+    secs: f64,
+    pulse: Pulse,
+    style: Option<Style>,
+) {
+    frame.follow(pulse, style, Some((map, secs)));
     if map.on_beat() {
         (frame.bpm, frame.steady) = (map.bpm, map.steady);
     }
@@ -179,9 +200,9 @@ mod tests {
     fn a_stopped_or_broken_file_gives_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let p = sine_wav(dir.path(), "a.wav", 48_000, 3.0, 200.0);
-        assert!(build(&p, &|| false).is_err());
-        assert!(build(&p, &|| true).unwrap().is_some());
+        assert!(build(&p, "", &|| false).is_err());
+        assert!(build(&p, "", &|| true).unwrap().is_some());
         std::fs::write(dir.path().join("b.mp3"), b"rien").unwrap();
-        assert!(build(&dir.path().join("b.mp3"), &|| true).is_err());
+        assert!(build(&dir.path().join("b.mp3"), "", &|| true).is_err());
     }
 }

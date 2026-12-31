@@ -49,6 +49,75 @@ pub fn tempo(onset: &[f32], fps: f32, centered: &mut [f32]) -> (f32, f32) {
     found
 }
 
+/// Durée jugée d'un bloc pour la confiance, et pas entre deux jugements, en secondes.
+pub const JUDGED: f32 = 10.0;
+pub const EVERY: f32 = 5.0;
+
+/// Confiance dans la grille, tranche par tranche, de 0 à 1 : au-dessus de `map::SURE` on la suit, en
+/// dessous on suit les événements. Quatre indices :
+/// - le relief : une bande au moins (graves, médiums, aigus ou toutes) frappe plus fort sur les temps
+///   qu'ailleurs, 3 fois la moyenne ou davantage ;
+/// - l'avance sur deux grilles arbitraires, plus lente et plus rapide : quand le hasard fait aussi bien,
+///   le tempo trouvé ne vaut rien ;
+/// - la clarté : le son se répète à cette cadence (autocorrélation) ;
+/// - l'accord avec la batterie (`fit`, de 0 à 1).
+///
+/// `curves` : attaques de toutes les bandes puis des graves, médiums et aigus. `None` pour un passage
+/// trop calme pour en juger.
+pub fn trust(
+    curves: [&[f32]; 4],
+    beats: &[usize],
+    fps: f32,
+    fit: impl Fn(usize, usize) -> f32,
+) -> Vec<Option<f32>> {
+    // Les aigus ressortent toujours davantage : un charleston est bref, entouré de silence.
+    const USUAL: [f32; 4] = [0.0, 0.0, 0.0, 1.5];
+    let onset = curves[0];
+    let (len, step) = ((fps * JUDGED) as usize, (fps * EVERY) as usize);
+    let count = (onset.len() / step.max(1)).max(1);
+    let [first, .., last] = beats else { return vec![Some(0.0); count] };
+    let period = (last - first) as f32 / (beats.len() - 1) as f32;
+    let others = [0.84, 1.19].map(|k| track(onset, period * k));
+    let relief = |beats: &[usize], a: usize, b: usize| {
+        let inside = &beats[beats.partition_point(|x| *x <= a)..beats.partition_point(|x| x + 2 < b)];
+        let of = |(c, usual): (&&[f32], f32)| {
+            let top = |x: &usize| c[x - 1..x + 2].iter().copied().fold(0f32, f32::max);
+            let mean = c[a..b].iter().sum::<f32>() / (b - a) as f32;
+            inside.iter().map(top).sum::<f32>() / inside.len().max(1) as f32 / mean.max(2e-3) - usual
+        };
+        curves.iter().zip(USUAL).map(of).fold(0f32, f32::max)
+    };
+    let judge = |a: usize| {
+        // La dernière tranche recule pour garder toute sa durée.
+        let b = (a + len).min(onset.len());
+        let a = b.saturating_sub(len);
+        let w = &onset[a..b];
+        let n = w.len().max(1) as f32;
+        let mean = w.iter().sum::<f32>() / n;
+        let energy = w.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / n;
+        if energy < 1e-7 {
+            return None;
+        }
+        let corr = |lag: usize| {
+            w[lag..].iter().zip(w).map(|(x, y)| (x - mean) * (y - mean)).sum::<f32>() / n / energy
+        };
+        let near = |k: f32| {
+            let l = period * k;
+            let lags = (l * 0.985) as usize..=(l * 1.015) as usize + 1;
+            lags.filter(|l| *l * 2 < w.len()).map(corr).fold(0f32, f32::max)
+        };
+        let clear = (near(1.0) + near(2.0) + near(4.0)) / 3.0;
+        let own = relief(beats, a, b);
+        let chance = others.iter().map(|o| relief(o, a, b)).fold(0.5, f32::max);
+        // Poids réglés sur 73 morceaux de tous styles.
+        let z =
+            2.0 * (own.min(3.9) - 3.2) + 8.0 * (own / chance - 1.12) + 4.0 * (clear - 0.24) + 0.8 * fit(a, b)
+                - 0.3;
+        Some(1.0 / (1.0 + (-z).exp()))
+    };
+    (0..count).map(|i| judge(i * step)).collect()
+}
+
 /// Suite de temps qui passe au mieux par les attaques tout en gardant l'écart `period`
 /// (programmation dynamique d'Ellis). Indices de trames, croissants.
 pub fn track(onset: &[f32], period: f32) -> Vec<usize> {
@@ -119,5 +188,29 @@ mod tests {
             assert!(hits as f32 > beats.len() as f32 * 0.9 && beats.len() as f32 > 28.0 * bpm / 60.0);
         }
         assert_eq!(tempo(&[0.0; 800], 86.0, &mut [0.0; 800]).0, 0.0);
+    }
+
+    #[test]
+    fn trust_is_high_on_a_pulse_and_low_on_chance() {
+        let fps = 86.13;
+        let mean = |o: &[f32], bpm: f32| {
+            let t = trust([o; 4], &track(o, fps * 60.0 / bpm), fps, |_, _| 0.0);
+            t.iter().flatten().sum::<f32>() / t.len() as f32
+        };
+        // Grosse caisse sur chaque temps, charleston plus faible entre deux.
+        let (kick, hat) = (pulses(fps, 128.0, 60.0, 0.2), pulses(fps, 256.0, 60.0, 0.2));
+        let beat: Vec<f32> = kick.iter().zip(&hat).map(|(k, h)| k + h * 0.3).collect();
+        assert!(mean(&beat, 128.0) > 0.7, "{}", mean(&beat, 128.0));
+        // Attaques au hasard : la meilleure grille n'y change rien.
+        let mut seed = 5u32;
+        let chance: Vec<f32> = (0..(fps * 60.0) as usize)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                if seed >> 16 < 3000 { 1.0 } else { 0.05 }
+            })
+            .collect();
+        let bpm = tempo(&chance, fps, &mut vec![0.0; chance.len()]).0;
+        assert!(mean(&chance, bpm) < 0.5, "{}", mean(&chance, bpm));
+        assert_eq!(trust([&[0.0; 3000]; 4], &[10, 50, 90], fps, |_, _| 0.0)[0], None);
     }
 }

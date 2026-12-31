@@ -107,7 +107,7 @@ impl App {
                     ui.label(RichText::new(format!("36MusicPC {}", env!("CARGO_PKG_VERSION"))).size(22.0));
                     ui.label("Lecteur et gestionnaire de musique, écrit en Rust.");
                     ui.add_space(8.0);
-                    ui.label("Tout reste sur cet ordinateur : aucun compte, aucune télémétrie, aucune connexion à Internet. Seul un flux de votre réseau local peut être ouvert, à votre demande.");
+                    ui.label("Tout reste sur cet ordinateur : aucun compte, aucune télémétrie, aucune connexion à Internet. Seuls un flux ou un appareil de votre réseau local peuvent être joints, à votre demande.");
                     ui.add_space(8.0);
                     let root = self.library.paths.root().to_path_buf();
                     dim(ui, &t, format!("Données : {}", root.display()));
@@ -155,6 +155,7 @@ impl App {
             }
         });
         section(ui, t, "Présentation");
+        let mut recolor = false;
         let u = &mut self.config.ui;
         egui::Grid::new("affichage").num_columns(2).spacing([20.0, 10.0]).show(ui, |ui| {
             ui.label("Mode");
@@ -168,6 +169,18 @@ impl App {
                 ui.selectable_value(&mut u.density, Density::Compact, "Compacte");
                 ui.selectable_value(&mut u.density, Density::Normal, "Normale");
                 ui.selectable_value(&mut u.density, Density::Airy, "Aérée");
+            });
+            ui.end_row();
+            help::label(ui, t, "Couleur des titres", help::RANKS);
+            ui.vertical(|ui| {
+                if ui.checkbox(&mut u.quality_colors, "Selon la qualité du fichier").changed() {
+                    recolor = true;
+                }
+                let ranks = crate::rank::Ranks::new(t, true);
+                for rank in crate::rank::Rank::ALL {
+                    let text = format!("{} : {}", rank.name(), rank.text());
+                    ui.label(egui::RichText::new(text).size(t.font_size * 0.9).color(ranks.color(rank)));
+                }
             });
             ui.end_row();
             help::label(ui, t, "Échelle", help::SCALE);
@@ -223,6 +236,9 @@ impl App {
             ui.add(Slider::new(&mut u.wheel_sensitivity, 0.5..=2.0).step_by(0.1).fixed_decimals(1));
             ui.end_row();
         });
+        if recolor {
+            self.sync_ranks();
+        }
         self.slideshow_settings(ui, t);
     }
 

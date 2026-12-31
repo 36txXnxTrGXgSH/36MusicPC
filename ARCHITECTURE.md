@@ -55,6 +55,8 @@ La position affichée vient du nombre d'échantillons **réellement joués**, co
 - **DSD.** Converti en PCM par défaut, DoP possible en mode exclusif.
 - **Voix (TTS) : synthèse intégrée à Windows (WinRT).** Écart assumé avec `piper`/`sherpa` : hors ligne, voix française déjà présente, 0 Mo de modèle et pas de DLL ONNX.
 - **IA locale : un serveur déjà présent sur le PC.** Dialogue « chat completions » en HTTP simple vers la boucle locale seulement, avec des outils internes. Aucun modèle embarqué ni téléchargé, aucune crate réseau.
+- **Diffusion sans crate réseau** (`src/core/cast/`) : UPnP AV tient en texte sur `std::net`. On envoie ce qui est joué plutôt que le fichier : égaliseur, fondu, file et platines fonctionnent sans rien réécrire. Google Cast et AirPlay demanderaient chiffrement et protocoles propres.
+- **Mini lecteur en fenêtre différée d'egui** : il se redessine sans la grande fenêtre, par un état partagé court.
 - **Une seule instance.** Un second lancement dépose les fichiers à ouvrir dans `ouvrir\` puis se ferme ; la fenêtre ouverte les lit.
 - **Modèles IA jamais téléchargés par l'application.** Elle lit `modeles\` ; sans modèle, les commandes tapées et les règles fonctionnent.
 - **Config en TOML, thèmes en JSON.** TOML lisible à la main ; JSON pour l'échange de thèmes.
@@ -66,7 +68,11 @@ La position affichée vient du nombre d'échantillons **réellement joués**, co
 - **Un monde qui ne se recharge pas.** Plateforme pose ses cases à droite de l'écran et ne les refait jamais : autre morceau, avance rapide ou autre tempo se raccordent hors de vue. Glisse fixe son voyage au départ.
 - **Un seul climat** (`climate.rs`) : l'heure, les nuages, la pluie et le lieu avancent par petits pas, d'après les sections et le genre du morceau. La maison, Plateforme et les jeux du diaporama le partagent.
 - **Effets du diaporama : un shader par effet**, tous sur la même base (`shaders/photo/base.wgsl`). Seul l'effet affiché est construit, le suivant l'est d'avance. L'image suivante et les vignettes du dossier ne sont chargées que si l'effet s'en sert.
-- **Les animations suivent les frappes, pas la grille.** Sur de vrais morceaux, une attaque des graves ne tombe qu'une fois sur trois sur un temps. La carte du morceau range donc grosse caisse, caisse claire, charleston, basse, voix et drops, et l'utilisateur choisit.
+- **Les animations suivent les frappes, pas la grille.** Sur de vrais morceaux, une attaque des graves ne tombe qu'une fois sur trois sur un temps. La carte du morceau range donc grosse caisse, caisse claire, charleston, basse, mélodie, accents et drops, et l'utilisateur choisit.
+- **Un tempo douteux n'est pas suivi.** Chaque passage porte une confiance ; sous 55 %, les accents et l'énergie remplacent la grille.
+- **Voix filtrée, pas séparée.** Un séparateur de sources est un modèle d'IA lourd, exclu de l'application ; deux indices (centre du son, hauteur qui glisse) suffisent à l'écarter des animations.
+- **Réactions communes en une table** (`engine/react.rs`), au lieu d'un réglage dans chaque animation.
+- **Lettres en champs de distances** (`text/glyphs.rs`), tirées des polices de Windows par `skrifa`, seule crate ajoutée, déjà présente dans l'arbre d'egui.
 - **Événements prévus d'avance.** La carte est connue : une carte posée, un choc ou une case de BD se prépare et tombe pile sur la frappe (`visuals/cue.rs`).
 - **Qualité maximale : seule la cadence baisse.** Une image du diaporama garde tous ses points et tous ses détails (`FULL`, `engine/pace.rs`).
 - **Transition depuis le dernier écran.** Au changement d'image, l'écran affiché est copié une fois : l'ancien effet n'est plus calculé pendant le passage au suivant.
@@ -75,13 +81,13 @@ La position affichée vient du nombre d'échantillons **réellement joués**, co
 - **Encodeur FLAC maison** (`export/flac.rs`). `flacenc` refuse plus de 96 kHz et rend illisibles certains fichiers 24 bits chargés. Chaque écriture est relue dans les essais.
 - **Vidéo par capture de la vue** : ce qui est à l'écran est filmé, titres et paroles compris.
 - **Scores en base, réglages des jeux dans `config.toml`** : les scores suivent la graine du morceau, pas son nom.
-- **`unsafe` limité** aux appels Windows : `pictures.rs`, `wasapi_exclusive.rs`, `mf.rs`, `video.rs`, `usage.rs`, `assoc.rs` et la priorité de fil dans `analyzer.rs`.
+- **`unsafe` limité** aux appels Windows : `pictures.rs`, `wasapi_exclusive.rs`, `mf.rs`, `cast/bluetooth.rs`, `mini.rs`, `video.rs`, `usage.rs`, `assoc.rs` et la priorité de fil dans `analyzer.rs`.
 
 ## Conventions
 
 - Identifiants en anglais, commentaires et textes affichés en français.
 - Erreurs typées (`CoreError`, `IaError`, `UiError`) ; pas de `unwrap()` ni `expect()` hors tests (clippy le vérifie).
-- Aucune crate réseau. `tests/offline.rs` contrôle l'arbre des dépendances.
+- Aucune crate réseau. `tests/offline.rs` contrôle l'arbre des dépendances. Réseau local seulement, sur demande : `flux.rs` (radio) et `cast/` (diffusion).
 - Les fichiers audio ne sont modifiés que par une action explicite : édition de tags, renommage, réorganisation.
 
 ## Données
@@ -100,6 +106,7 @@ Un fichier de musique, une image ou une étiquette peut avoir été fabriqué po
 | Une durée, une taille ou un nombre lu dans un fichier est borné avant de réserver de la mémoire | `analysis.rs`, `midi.rs`, `dsd.rs`, `mp4.rs`, `lyrics.rs`, `pictures.rs`, `film.rs` |
 | Un dessin SVG n'ouvre aucun autre fichier ; un texte déguisé en musique n'arrive pas à Windows | `pictures::vector`, `mf::is_text` |
 | La radio ne cherche que des noms locaux et ne se connecte qu'à une adresse privée | `flux.rs` |
+| Diffusion : adresses locales seulement, description lue chez l'appareil qui répond et bornée, un seul invité servi à un chemin tiré au hasard | `cast/dlna.rs`, `cast/server.rs` ; `cast/tests.rs` |
 | L'IA locale est jointe sur l'ordinateur seulement, et ses outils ne modifient aucun fichier de musique | `src/ia/local.rs`, `src/ia/tools.rs` |
 | Renommer ne remplace jamais : Windows refuse à l'instant même | `organize::rename_only` |
 | Aucun chemin de la machine de fabrication dans l'exe | contrôle dans `empaqueter.ps1` |

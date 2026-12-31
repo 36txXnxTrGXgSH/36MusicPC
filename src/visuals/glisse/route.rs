@@ -194,7 +194,7 @@ pub mod tests {
 
     /// Deux minutes : calme, montée, refrain, calme.
     pub fn song() -> TrackMap {
-        let part = |start_ms, mood, level| Section { start_ms, mood, group: 0, level };
+        let part = |start_ms, mood, level| Section { start_ms, mood, group: 0, level, trust: 230 };
         let loud = |i: usize| match i as f32 / WAVE_RATE / 30.0 {
             x if x < 1.0 => 50,
             x if x < 2.0 => 120,

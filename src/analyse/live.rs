@@ -1,10 +1,13 @@
 //! Description de l'instant présent, calculée sur son propre fil.
 
 use crate::bands::{self, Bands};
-use crate::hits::{BASS, DROP, HAT, KICK, KINDS, Pulse, SNARE, VOICE};
+use crate::events::Feel;
+use crate::hits::{ACCENT, BASS, DROP, GAPS, HAT, KICK, KINDS, Pulse, SNARE, TUNE};
 use crate::map::TrackMap;
 use crate::spectrum::{Spectrum, amplitude};
+use crate::style::Style;
 use crate::tonal::{self, ChromaMap};
+use crate::voice::{self, Voice};
 use crate::{BANDS, rhythm};
 use bytemuck::{Pod, Zeroable};
 
@@ -37,6 +40,15 @@ pub struct SoundFrame {
     pub source: u32,
     /// Élan donné par un drop : 1, puis décroît en une à deux secondes.
     pub surge: f32,
+    /// Dernier coup de basse : 1, puis décroît ; son rang, les secondes depuis lui, sa force de 0 à 1.
+    pub low: f32,
+    pub low_count: u32,
+    pub low_since: f32,
+    pub low_force: f32,
+    /// Montée, drop, pause, contretemps, souffle du morceau et voix.
+    pub feel: Feel,
+    /// Style du morceau : un rang dans `Style::ALL`.
+    pub style: u32,
     /// Frappes de chaque sorte (`hits`) : 1, puis décroît.
     pub hits: [f32; KINDS],
     pub hit_count: [u32; KINDS],
@@ -78,10 +90,12 @@ impl Default for SoundFrame {
 
 impl SoundFrame {
     /// Choisit la frappe que suivent les animations. Avec la carte du morceau, elle est connue et non
-    /// devinée ; sans elle, l'écoute en direct suffit.
-    pub fn follow(&mut self, pulse: Pulse, map: Option<(&TrackMap, f64)>) {
+    /// devinée ; sans elle, l'écoute en direct suffit. `style` : choisi à la main, sinon celui du morceau.
+    pub fn follow(&mut self, pulse: Pulse, style: Option<Style>, map: Option<(&TrackMap, f64)>) {
+        let style = style.or(map.map(|(m, _)| m.style)).unwrap_or_default();
+        self.style = style as u32;
         const KINDS_OF: [Pulse; KINDS] =
-            [Pulse::Kick, Pulse::Snare, Pulse::Hat, Pulse::Bass, Pulse::Voice, Pulse::Drop];
+            [Pulse::Kick, Pulse::Snare, Pulse::Hat, Pulse::Bass, Pulse::Tune, Pulse::Drop, Pulse::Accent];
         let fall = |since: f32| (-since * 5.0).exp();
         let since = |v: f32| -v.max(0.006).ln() / 5.0;
         let mut drop = since(self.hits[DROP]);
@@ -91,10 +105,14 @@ impl SoundFrame {
                 (self.hits[k], self.hit_count[k]) = (fall(s.since), s.count);
             }
             drop = m.strike(Pulse::Drop, secs).since;
+            self.feel = m.feel(secs);
+            let (count, since, force) = m.low(secs);
+            (self.low, self.low_count, self.low_since, self.low_force) = (fall(since), count, since, force);
             // Une grille incertaine ne sert pas : l'écoute en direct fait mieux.
             if m.on_beat() || !matches!(pulse, Pulse::Beat) {
                 let s = m.strike(pulse, secs);
-                (self.beat, self.beat_count, self.since) = (fall(s.since), s.count, s.since.min(60.0));
+                let up = if s.count > 0 { style.envelope(s.since) } else { 0.0 };
+                (self.beat, self.beat_count, self.since) = (up, s.count, s.since.min(60.0));
                 self.source = s.from.index();
             }
         } else if let [first, rest @ ..] = pulse.kinds() {
@@ -104,6 +122,9 @@ impl SoundFrame {
             (self.since, self.source) = (since(self.beat), pulse.index());
         } else {
             (self.since, self.source) = (since(self.beat), Pulse::Beat.index());
+        }
+        if map.is_none() {
+            self.feel.impact = (-drop * 1.1).exp();
         }
         self.surge = if matches!(pulse, Pulse::Auto | Pulse::Drop) { (-drop * 1.7).exp() } else { 0.0 };
     }
@@ -117,6 +138,15 @@ impl SoundFrame {
 pub struct Extractor {
     spectra: [Spectrum; 4],
     past: Vec<[f32; 2]>,
+    /// Vrai pour que les animations n'entendent que les instruments.
+    pub skip_voice: bool,
+    voice: Option<(f32, Voice)>,
+    side: Spectrum,
+    side_past: Vec<f32>,
+    voice_in: f32,
+    /// Part laissée aux instruments, par bande du spectre affiché puis par bande d'énergie.
+    keep: [f32; BANDS],
+    keep_energies: [f32; 9],
     /// Reste d'une réduction de cadence en cours.
     acc: ([f32; 2], usize),
     chroma: Option<(f32, ChromaMap)>,
@@ -147,6 +177,13 @@ impl Default for Extractor {
         Self {
             spectra: [Spectrum::new(PAST), Spectrum::new(4096), Spectrum::new(2048), Spectrum::new(1024)],
             past: vec![[0.0; 2]; PAST],
+            skip_voice: true,
+            voice: None,
+            side: Spectrum::new(PAST),
+            side_past: vec![0.0; PAST],
+            voice_in: 0.0,
+            keep: [1.0; BANDS],
+            keep_energies: [1.0; 9],
             acc: ([0.0; 2], 0),
             chroma: None,
             long_chroma: [0.0; 12],
@@ -209,6 +246,7 @@ impl Extractor {
             let n = s.size();
             s.compute(&self.past[PAST - n..]);
         }
+        self.sung(rate, dt);
         let raw = self.spectrum(rate, dt);
         self.loudness(rate, dt);
         self.color(rate);
@@ -218,6 +256,32 @@ impl Extractor {
         &self.frame
     }
 
+    /// Cherche la voix, et ce qu'il faut lui retirer dans chaque bande.
+    fn sung(&mut self, rate: f32, dt: f32) {
+        if self.voice.as_ref().is_none_or(|(r, _)| *r != rate) {
+            self.voice = Some((rate, Voice::new(PAST, rate)));
+        }
+        self.voice_in += dt;
+        let Some((_, v)) = self.voice.as_mut().filter(|_| self.voice_in >= voice::EVERY) else { return };
+        let dt = std::mem::take(&mut self.voice_in);
+        self.side_past.iter_mut().zip(&self.past).for_each(|(s, p)| *s = (p[0] - p[1]) * 0.5);
+        self.side.compute_mono(&self.side_past);
+        let (mid, side) = (&self.spectra[0].power, &self.side.power);
+        let presence = v.hear(mid, side, dt);
+        self.frame.feel.voice = presence;
+        let step = rate / PAST as f32;
+        let part = |a: f32, b: f32| {
+            let (m, s) = (bands::energy(mid, step, a, b), bands::energy(side, step, a, b));
+            1.0 - voice::reach((a * b).sqrt()) * presence * (1.0 - s / m.max(1e-12)).clamp(0.0, 1.0)
+        };
+        if self.skip_voice {
+            self.keep = std::array::from_fn(|i| part(edge(i), edge(i + 1)));
+            self.keep_energies = std::array::from_fn(|i| part(bands::EDGES[i], bands::EDGES[i + 1]));
+        } else {
+            (self.keep, self.keep_energies) = ([1.0; BANDS], [1.0; 9]);
+        }
+    }
+
     /// Spectre affiché. Fenêtre longue dans les graves, courte dans les aigus : chaque zone a la
     /// finesse ou la rapidité qui lui convient.
     fn spectrum(&mut self, rate: f32, dt: f32) -> [f32; BANDS] {
@@ -225,7 +289,6 @@ impl Extractor {
         let fall = (-dt * 7.0).exp();
         let mut raw = [0f32; BANDS];
         for (i, r) in raw.iter_mut().enumerate() {
-            let edge = |k: usize| 35.0 * (16_000f32 / 35.0).powf(k as f32 / BANDS as f32);
             // Un bruit monte de 3 dB par case quand la fenêtre raccourcit de moitié.
             let (s, noise) = match edge(i) {
                 ..400.0 => (&self.spectra[1], 0.0),
@@ -237,7 +300,8 @@ impl Extractor {
             let (lo, hi) = (bin(edge(i)), bin(edge(i + 1)));
             let top = s.power[lo..=hi.max(lo)].iter().copied().fold(0f32, f32::max);
             // −70 à −5 dB ramenés sur 0 à 1, avec une pente qui compense la chute des aigus.
-            let db = 20.0 * amplitude(top).max(1e-7).log10() + noise + i as f32 * 0.25;
+            let db =
+                20.0 * (amplitude(top) * self.keep[i].sqrt()).max(1e-7).log10() + noise + i as f32 * 0.25;
             *r = ((db + 70.0) / 65.0).clamp(0.0, 1.0);
             f.bands[i] = r.max(f.bands[i] * fall);
             f.peaks[i] = f.bands[i].max(f.peaks[i] - dt * 0.35);
@@ -258,7 +322,7 @@ impl Extractor {
         for (i, e) in f.energies.0.iter_mut().enumerate() {
             let s = &self.spectra[[1, 1, 1, 2, 2, 2, 2, 3, 3][i]];
             let step = rate / s.size() as f32;
-            *e = bands::energy(&s.power, step, bands::EDGES[i], bands::EDGES[i + 1]);
+            *e = bands::energy(&s.power, step, bands::EDGES[i], bands::EDGES[i + 1]) * self.keep_energies[i];
         }
         let fall = (-dt * 6.0).exp();
         // Les aigus portent moins d'énergie : la pente les ramène à la hauteur des graves.
@@ -340,7 +404,8 @@ impl Extractor {
         raws[SNARE] = if body > mid * 0.25 { mid } else { 0.0 };
         raws[HAT] = if body < air * 0.5 { air } else { 0.0 };
         raws[BASS] = if mid < low * 0.4 { rise(0..18) } else { 0.0 };
-        raws[VOICE] = rise(26..44);
+        raws[TUNE] = (26..44).map(|i| (raw[i] - old[i]).max(0.0) * self.keep[i]).sum::<f32>() / 18.0;
+        raws[ACCENT] = flux[0] * 0.5 + flux[1] * 0.35 + flux[2] * 0.15;
         let deep = f.bands[..12].iter().sum::<f32>() / 12.0;
         raws[DROP] = if deep > 0.7 { (deep - self.low_avg - 0.14).max(0.0) } else { 0.0 };
         self.low_avg += (deep - self.low_avg) * (dt * 3.5).min(1.0);
@@ -348,8 +413,7 @@ impl Extractor {
             let [mean, dev, since] = &mut self.struck[k];
             *since += dt;
             f.hits[k] *= (-dt * 5.0).exp();
-            let gap = [0.16, 0.20, 0.09, 0.18, 0.22, 0.45][k];
-            if v > *mean + *dev * 2.0 + 0.04 && *since > gap {
+            if v > *mean + *dev * 2.0 + 0.04 && *since > GAPS[k] {
                 (f.hits[k], *since) = (1.0, 0.0);
                 f.hit_count[k] = f.hit_count[k].wrapping_add(1);
             }
@@ -357,6 +421,18 @@ impl Extractor {
             *dev += ((v - *mean).abs() - *dev) * slow;
             *mean += (v - *mean) * slow;
         }
+        // Coups de basse en direct ; la carte du morceau les remplace dès qu'elle est prête.
+        f.low_since += dt;
+        f.low = (-f.low_since * 5.0).exp();
+        let fresh = [KICK, BASS, DROP].iter().any(|k| f.hits[*k] == 1.0);
+        if fresh && f.low_since > GAPS[KICK] {
+            (f.low, f.low_since, f.low_force) = (1.0, 0.0, (0.35 + low * 3.0).min(1.0));
+            f.low_count = f.low_count.wrapping_add(1);
+        }
+        let swell = f.feel.swell + (f.energy * 1.6 - f.feel.swell) * (dt * 0.8).min(1.0);
+        f.feel.slope = ((f.energy * 1.6 - swell) * 2.0).clamp(-1.0, 1.0);
+        f.feel.swell = swell.clamp(0.0, 1.0);
+
         self.pulse_peak = self.pulse_peak.max(flux[0] * 1.5 + flux[1] + flux[2] * 0.7);
 
         self.last_beat += dt;
@@ -405,6 +481,11 @@ impl Extractor {
             (self.frame.bpm, self.frame.steady) = (bpm, steady);
         }
     }
+}
+
+/// Bord inférieur d'une bande du spectre affiché.
+fn edge(k: usize) -> f32 {
+    35.0 * (16_000f32 / 35.0).powf(k as f32 / BANDS as f32)
 }
 
 fn reduction(rate: f32) -> usize {

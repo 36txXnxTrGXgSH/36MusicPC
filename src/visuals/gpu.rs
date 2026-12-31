@@ -5,12 +5,13 @@ use super::climate::{Climate, Sky};
 use super::cue::Cue;
 use super::film::Still;
 use super::photo::{PILE, Photo, Pile, TILE, half};
+use super::text::{self, Lettering, Press, Use};
 use super::world::{Pipes, Worlds};
 use super::{Family, Frame, Info, Path, Visualizer, letters};
 use bytemuck::{Pod, Zeroable};
 use egui::Color32;
 use egui_wgpu::wgpu;
-use m36_analyse::hits::{BASS, DROP, HAT, KICK, SNARE, VOICE};
+use m36_analyse::hits::{BASS, DROP, HAT, KICK, SNARE, TUNE};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -55,6 +56,8 @@ pub enum Kind {
     Train,
     Shore,
     Deck,
+    /// Mots animés : l'effet et l'usage sont dans `Key::part`.
+    Text,
     Photo,
 }
 
@@ -82,7 +85,7 @@ macro_rules! wgsl {
 #[cfg(debug_assertions)]
 fn edited() -> Option<std::time::SystemTime> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders");
-    let dirs = [root.clone(), root.join("photo"), root.join("world")];
+    let dirs = [root.clone(), root.join("photo"), root.join("world"), root.join("text")];
     let files = dirs.iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten();
     files.filter_map(|f| f.metadata().ok()?.modified().ok()).max()
 }
@@ -96,6 +99,44 @@ pub(crate) fn compose_text() -> Text {
 
 pub(crate) fn show_text() -> Text {
     wgsl!("show.wgsl")
+}
+
+pub(crate) fn shrink_text() -> Text {
+    wgsl!("shrink.wgsl")
+}
+
+/// Shader d'un effet de texte, dans l'ordre de `text::EFFECTS`.
+fn lettering(effect: usize) -> Text {
+    match effect {
+        0 => wgsl!("text/gresille.wgsl"),
+        1 => wgsl!("text/arc.wgsl"),
+        2 => wgsl!("text/aurore.wgsl"),
+        3 => wgsl!("text/anneaux.wgsl"),
+        4 => wgsl!("text/flash.wgsl"),
+        5 => wgsl!("text/double.wgsl"),
+        6 => wgsl!("text/epines.wgsl"),
+        7 => wgsl!("text/enseigne.wgsl"),
+        8 => wgsl!("text/relief.wgsl"),
+        9 => wgsl!("text/chrome.wgsl"),
+        10 => wgsl!("text/ronde.wgsl"),
+        11 => wgsl!("text/generique.wgsl"),
+        12 => wgsl!("text/volets.wgsl"),
+        13 => wgsl!("text/hologramme.wgsl"),
+        14 => wgsl!("text/pixels.wgsl"),
+        15 => wgsl!("text/combat.wgsl"),
+        16 => wgsl!("text/blocs.wgsl"),
+        17 => wgsl!("text/terminal.wgsl"),
+        18 => wgsl!("text/decodage.wgsl"),
+        19 => wgsl!("text/onomatopee.wgsl"),
+        20 => wgsl!("text/graffiti.wgsl"),
+        21 => wgsl!("text/affiche.wgsl"),
+        22 => wgsl!("text/feu.wgsl"),
+        23 => wgsl!("text/liquide.wgsl"),
+        24 => wgsl!("text/eclats.wgsl"),
+        25 => wgsl!("text/tranches.wgsl"),
+        26 => wgsl!("text/glitch.wgsl"),
+        _ => wgsl!("text/projecteurs.wgsl"),
+    }
 }
 
 pub(crate) fn allow_worlds(on: bool) {
@@ -118,7 +159,7 @@ impl Kind {
         }
     }
 
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 35] = [
         Self::Spectrum,
         Self::Waves,
         Self::Particles,
@@ -152,6 +193,7 @@ impl Kind {
         Self::Train,
         Self::Shore,
         Self::Deck,
+        Self::Text,
         Self::Photo,
     ];
 
@@ -191,7 +233,7 @@ impl Kind {
             Self::Train => &["À vapeur", "Rapide", "À la fenêtre"],
             Self::Shore => &["Grande plage", "Île", "Nuit lumineuse"],
             Self::Deck => &["Disque noir", "Disque coloré", "Disque illustré"],
-            Self::Photo => &[],
+            Self::Text | Self::Photo => &[],
         }
     }
 
@@ -230,6 +272,7 @@ impl Kind {
             Self::Train => wgsl!("train.wgsl"),
             Self::Shore => wgsl!("shore.wgsl"),
             Self::Deck => wgsl!("deck.wgsl"),
+            Self::Text => wgsl!("text/base.wgsl"),
             Self::Photo => wgsl!("photo/base.wgsl"),
         }
     }
@@ -240,7 +283,7 @@ pub(crate) const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm
 const FEEDBACK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Un effet du diaporama par shader : chacun se construit vite, à la première utilisation.
-pub(crate) const EFFECTS: usize = 53;
+pub(crate) const EFFECTS: usize = 54;
 
 fn effect(part: u8) -> Text {
     match usize::from(part) % EFFECTS {
@@ -296,6 +339,7 @@ fn effect(part: u8) -> Text {
         49 => wgsl!("photo/plein_air.wgsl"),
         50 => wgsl!("photo/wagon.wgsl"),
         51 => wgsl!("photo/affiches.wgsl"),
+        53 => wgsl!("photo/incantation.wgsl"),
         _ => wgsl!("photo/maree.wgsl"),
     }
 }
@@ -317,6 +361,7 @@ impl Key {
                 // Ce que partagent les jeux, puis les deux miroirs.
                 match self.part {
                     36..=39 => parts.extend([wgsl!("sky.wgsl"), wgsl!("photo/decor.wgsl")]),
+                    28 => parts.push(wgsl!("photo/poses.wgsl")),
                     40 | 41 => parts.extend([wgsl!("steam.wgsl"), wgsl!("photo/miroir.wgsl")]),
                     42 | 43 => parts.push(wgsl!("photo/papier.wgsl")),
                     45 | 46 => parts.extend([wgsl!("letters.wgsl"), wgsl!("set.wgsl")]),
@@ -329,6 +374,18 @@ impl Key {
                 }
                 parts.push(effect(self.part));
                 with(&parts)
+            }
+            Kind::Text => {
+                let own = lettering(Use::of(self.part).1);
+                // Un effet peut remplacer la pose des lettres et le décor ; sinon, ceux de base.
+                let given = |name: &str, usual: &'static str| {
+                    Text::Borrowed(if own.contains(name) { "" } else { usual })
+                };
+                let pose =
+                    given("fn pose(", "fn pose(i: i32) -> vec4f { return vec4f(0.0, 0.0, 0.0, 1.0); }");
+                let set = given("fn decor(", "fn decor(uv: vec2f) -> vec3f { return room(uv); }");
+                let floor = given("fn ground(", "fn ground() -> f32 { return 0.80; }");
+                with(&[wgsl!("text/base.wgsl"), pose, set, floor, own])
             }
             Kind::Mist => with(&[wgsl!("tools.wgsl"), wgsl!("steam.wgsl"), own]),
             Kind::Paint => with(&[wgsl!("tools.wgsl"), own]),
@@ -423,6 +480,10 @@ pub struct Shader {
     pub(crate) path: Path,
     /// Shader à construire dès maintenant : l'effet de la prochaine image.
     pub(crate) next: Option<Key>,
+    /// Mot de l'animation « Texte », ou posé dans la photo du diaporama.
+    pub(crate) words: Option<Box<Lettering>>,
+    /// Rang de l'image du diaporama.
+    pub(crate) turn: Option<usize>,
 }
 
 /// Une image du diaporama et ce qui l'entoure.
@@ -441,6 +502,8 @@ pub struct PhotoScene {
     pub arrival: f32,
     /// Effet de l'image suivante, à préparer.
     pub next: Option<usize>,
+    /// Combien d'images sont déjà passées.
+    pub turn: usize,
     /// Événement en cours (`cue::Cue`), notes d'un jeu et place de la main.
     pub cue: [f32; 4],
     pub notes: [[f32; 4]; 8],
@@ -449,6 +512,8 @@ pub struct PhotoScene {
     /// Part du temps d'affichage déjà passée, et événements qu'avait connus l'image d'avant.
     pub share: f32,
     pub worn: f32,
+    /// Effet de la carte posée sur la table de jeu.
+    pub pose: usize,
 }
 
 pub(crate) fn rgba(c: Color32) -> [f32; 4] {
@@ -516,7 +581,15 @@ pub fn shader(kind: Kind, f: &Frame<'_>, colors: [Color32; 3]) -> Shader {
         let (other, variant) = kind.simpler(f.look.variant);
         (kind, u.look[0]) = (other, variant as f32);
     }
-    Shader { key: Key { kind, part: 0 }, uniforms: u, photos: None, path: f.path, next: None }
+    Shader {
+        key: Key { kind, part: 0 },
+        uniforms: u,
+        photos: None,
+        path: f.path,
+        next: None,
+        words: None,
+        turn: None,
+    }
 }
 
 pub fn photo(s: PhotoScene, f: &Frame<'_>, colors: [Color32; 3]) -> Shader {
@@ -533,8 +606,8 @@ pub fn photo(s: PhotoScene, f: &Frame<'_>, colors: [Color32; 3]) -> Shader {
     // Champs des mondes 3D, libres ici.
     let h = f.sound.hits;
     (u.eye, u.up) = (s.cue, [h[KICK], h[SNARE], h[HAT], h[BASS]]);
-    u.ahead = [h[VOICE], h[DROP], f.sound.surge, s.share];
-    (u.side[0], u.side[1], u.side[2]) = (s.hand[0], s.hand[1], s.worn);
+    u.ahead = [h[TUNE], h[DROP], f.sound.surge, s.share];
+    u.side = [s.hand[0], s.hand[1], s.worn, s.pose as f32];
     [u.sky, u.land] = s.sky.pack();
     if super::slideshow::play(s.style).is_some() {
         u.view.copy_from_slice(&s.notes[..4]);
@@ -548,6 +621,8 @@ pub fn photo(s: PhotoScene, f: &Frame<'_>, colors: [Color32; 3]) -> Shader {
         photos: Some(s.photos),
         path: Path::default(),
         next: s.next.map(style_key),
+        words: None,
+        turn: Some(s.turn),
     }
 }
 
@@ -582,6 +657,9 @@ pub(crate) fn forget_ready() {
 
 /// Emplacements de données : un par couche, plus les passes communes.
 pub(crate) const SLOTS: usize = 32;
+/// Les derniers : le mot posé dans une photo, celui posé sur l'écran ; le tout dernier sert au fondu.
+pub(crate) const PHOTO_SLOT: usize = SLOTS - 2;
+pub(crate) const SCREEN_SLOT: usize = SLOTS - 3;
 
 /// Shaders construits, photos et données, partagés par toutes les couches.
 pub(crate) struct Bank {
@@ -597,7 +675,7 @@ pub(crate) struct Bank {
     pub uniform_layout: wgpu::BindGroupLayout,
     /// Photos présentes sur la carte graphique, la plus récente en dernier.
     photos: Vec<(u64, [wgpu::TextureView; 2])>,
-    photo_group: Option<([u64; 5], wgpu::BindGroup)>,
+    photo_group: Option<([u64; 7], wgpu::BindGroup)>,
     /// Vignettes sur la carte graphique, et leur pile. La première, minuscule, sert quand un effet
     /// n'en demande pas.
     blank: wgpu::TextureView,
@@ -613,6 +691,10 @@ pub(crate) struct Bank {
     pub sampler: wgpu::Sampler,
     feedback: Option<Feedback>,
     pub worlds: Worlds,
+    pub press: Press,
+    lettered: wgpu::PipelineLayout,
+    /// Format de la fenêtre.
+    screen: wgpu::TextureFormat,
     #[cfg(debug_assertions)]
     seen: (Instant, Option<std::time::SystemTime>),
 }
@@ -660,12 +742,14 @@ pub(crate) fn layout(device: &wgpu::Device, groups: &[&wgpu::BindGroupLayout]) -
     })
 }
 
+/// `over` : le dessin se pose sur ce qui est là, sa couleur étant déjà multipliée par sa part opaque.
 pub(crate) fn build(
     device: &wgpu::Device,
     source: &str,
     entry: &str,
     layout: &wgpu::PipelineLayout,
     format: wgpu::TextureFormat,
+    over: bool,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("visuels"),
@@ -689,7 +773,7 @@ pub(crate) fn build(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend: over.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -750,8 +834,28 @@ pub(crate) fn pass<'a>(
     })
 }
 
+/// Passe qui garde ce que contient `view`.
+pub(crate) fn pass_over<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("visuels.mots"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
 impl Bank {
-    pub fn new(device: &wgpu::Device) -> Self {
+    pub fn new(device: &wgpu::Device, screen: wgpu::TextureFormat) -> Self {
         let size = size_of::<Uniforms>() as u64;
         let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("visuels.uniformes"),
@@ -814,7 +918,11 @@ impl Bank {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
+        let press = Press::new(device, &sampler);
         Self {
+            lettered: layout(device, &[&uniform_layout, &press.layout]),
+            press,
+            screen,
             worlds: Worlds::new(device, &uniform_layout, &sampler),
             #[cfg(debug_assertions)]
             seen: (Instant::now(), edited()),
@@ -881,7 +989,9 @@ impl Bank {
         let shown = |kind| self.used.keys().any(|k| k.kind == kind);
         if !shown(Kind::Photo) {
             (self.photo_group, self.photos, self.pile, self.still) = (None, Vec::new(), None, None);
+            self.press.keep(|_| false);
         }
+        self.press.tidy();
         if !shown(Kind::Milk) {
             self.feedback = None;
         }
@@ -912,20 +1022,25 @@ impl Bank {
         let layout = match key.kind {
             Kind::Milk => &self.textured,
             Kind::Photo => &self.pictured,
+            Kind::Text => &self.lettered,
             _ => &self.simple,
         };
         let (device, layout) = (device.clone(), layout.clone());
         let (tx, rx) = channel();
+        let screen = self.screen;
         std::thread::spawn(move || {
             let at = Instant::now();
             let source = key.source();
             let built = if key.kind.is_world() {
                 Built::World(Box::new(worlds.build(&device, key.kind, &source, CANVAS)))
+            } else if key.kind == Kind::Text {
+                let (entry, format, over) = Use::of(key.part).0.target(screen);
+                Built::Flat(build(&device, &source, entry, &layout, format, over))
             } else {
-                let shown = build(&device, &source, "fs", &layout, CANVAS);
+                let shown = build(&device, &source, "fs", &layout, CANVAS, false);
                 if key.kind == Kind::Milk {
                     let source = with_common(&wgsl!("milk.wgsl"));
-                    Built::Milk(shown, build(&device, &source, "fs", &layout, FEEDBACK))
+                    Built::Milk(shown, build(&device, &source, "fs", &layout, FEEDBACK, false))
                 } else {
                     Built::Flat(shown)
                 }
@@ -952,9 +1067,13 @@ impl Bank {
         timing: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         if let Some(p) = &s.photos {
-            self.load_photos(device, queue, p);
+            self.load_photos(device, queue, encoder, p, s.words.as_deref());
         }
         let offset = slot * self.stride;
+        if s.key.kind == Kind::Text {
+            self.write(device, queue, encoder, s, size, slot, view, timing);
+            return;
+        }
         if s.key.kind == Kind::Milk {
             self.warp(device, encoder, size, offset);
         }
@@ -981,6 +1100,55 @@ impl Bank {
         pass.draw(0..3, 0..1);
     }
 
+    /// Une couche de texte, avec son décor.
+    #[allow(clippy::too_many_arguments)]
+    fn write(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        s: &Shader,
+        size: [f32; 2],
+        slot: u32,
+        view: &wgpu::TextureView,
+        timing: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
+        let place = slot as usize % text::ON_PHOTO;
+        if let Some(l) = &s.words {
+            self.press.load(device, queue, l, &l.placed(size[0] / size[1]).0, None, place);
+        }
+        let mut pass = pass(encoder, view, None, timing);
+        if let (Some(Built::Flat(p)), Some(l)) = (self.pipelines.get(&s.key), &s.words) {
+            pass.set_pipeline(p);
+            pass.set_bind_group(0, &self.group, &[slot * self.stride]);
+            self.press.draw(&mut pass, l.sheet.id, 0, place);
+        }
+    }
+
+    /// Prépare un mot à poser sur l'écran : données, lettres. Vrai s'il peut être dessiné.
+    pub fn load_caption(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        l: &Lettering,
+        u: &Uniforms,
+        table: &text::Table,
+    ) -> bool {
+        let at = u64::from(self.stride) * SCREEN_SLOT as u64;
+        queue.write_buffer(&self.uniform, at, bytemuck::bytes_of(u));
+        self.press.load(device, queue, l, table, None, text::ON_SCREEN);
+        self.pipelines.contains_key(&Use::Over.key(l.effect))
+    }
+
+    /// Pose ce mot dans la passe en cours.
+    pub fn draw_caption(&self, pass: &mut wgpu::RenderPass<'_>, effect: usize, sheet: u64) {
+        if let Some(Built::Flat(p)) = self.pipelines.get(&Use::Over.key(effect)) {
+            pass.set_pipeline(p);
+            pass.set_bind_group(0, &self.group, &[SCREEN_SLOT as u32 * self.stride]);
+            self.press.draw(pass, sheet, 0, text::ON_SCREEN);
+        }
+    }
+
     fn warp(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, s: [f32; 2], offset: u32) {
         // Résolution réduite : la déformation reste douce et le coût modéré.
         let k = (1280.0 / s[0].max(s[1])).min(1.0);
@@ -998,8 +1166,15 @@ impl Bank {
         }
     }
 
-    /// Envoie les photos encore absentes de la carte graphique et prépare leur groupe.
-    fn load_photos(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Photos) {
+    /// Envoie les photos encore absentes de la carte graphique, y pose le mot et prépare leur groupe.
+    fn load_photos(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        p: &Photos,
+        words: Option<&Lettering>,
+    ) {
         let after = p.after.as_ref().unwrap_or(&p.now);
         // L'écran d'avant remplace la photo d'avant : celle-ci peut partir.
         let held = self.still.as_ref().is_some_and(|s| s.0 == [p.now.id, p.before.id]);
@@ -1007,39 +1182,58 @@ impl Bank {
         if let Some(pile) = &p.pile {
             self.load_pile(device, queue, pile);
         }
+        for p in [before, &p.now, after] {
+            if !self.photos.iter().any(|(id, _)| *id == p.id) {
+                let f = &p.field;
+                let field: Vec<u16> = f.data.iter().flatten().map(|v| half(*v)).collect();
+                let levels: Vec<_> =
+                    p.levels.iter().map(|l| (l.width(), l.height(), l.as_raw().as_slice())).collect();
+                let image = upload(device, queue, wgpu::TextureFormat::Rgba8Unorm, &levels);
+                let field =
+                    upload(device, queue, FEEDBACK, &[(f.size[0], f.size[1], bytemuck::cast_slice(&field))]);
+                self.photos.push((p.id, [image, field]));
+            }
+        }
+        self.photos.retain(|(id, _)| [before.id, p.now.id, after.id].contains(id));
+        if p.pile.is_none() {
+            self.pile = None;
+        }
+        for (p, still) in [&p.now, &p.before].into_iter().zip(&p.stills) {
+            if let Some(s) = still
+                && let Some((_, v)) = self.photos.iter().find(|(id, _)| *id == p.id)
+            {
+                let levels = s.levels.iter().map(|l| (l.width(), l.height(), l.as_raw().as_slice()));
+                fill(queue, v[0].texture(), 0, levels);
+            }
+        }
+        // Un mot parti rend la photo à elle-même ; celle d'avant garde le sien le temps du fondu.
+        let (now, last) = (p.now.id, before.id);
+        self.press.keep(|id| (id == now && words.is_some()) || (id == last && last != now));
+        if let Some(l) = words
+            && let Some(Built::Flat(pipe)) = self.pipelines.get(&Use::Photo.key(l.effect))
+            && let Some((_, [image, field])) = self.photos.iter().find(|(id, _)| *id == now)
+        {
+            let (table, area) = l.placed(p.now.aspect());
+            self.press.load(device, queue, l, &table, Some((now, field)), text::ON_PHOTO);
+            let common = (&self.group, PHOTO_SLOT as u32 * self.stride);
+            let moved = p.stills[0].is_some();
+            self.press.ink(device, encoder, pipe, common, (now, image.texture()), moved, area, l.sheet.id);
+        }
         let pile = p.pile.as_ref().map_or(0, |p| p.id);
-        let key = [p.now.id, before.id, after.id, pile, u64::from(held) * p.before.id];
+        let inked = |id| u64::from(self.press.inked(id).is_some());
+        let key = [now, last, after.id, pile, u64::from(held) * p.before.id, inked(now), inked(last)];
         if self.photo_group.as_ref().is_none_or(|(k, _)| *k != key) {
-            for p in [before, &p.now, after] {
-                if !self.photos.iter().any(|(id, _)| *id == p.id) {
-                    let f = &p.field;
-                    let field: Vec<u16> = f.data.iter().flatten().map(|v| half(*v)).collect();
-                    let levels: Vec<_> =
-                        p.levels.iter().map(|l| (l.width(), l.height(), l.as_raw().as_slice())).collect();
-                    let image = upload(device, queue, wgpu::TextureFormat::Rgba8Unorm, &levels);
-                    let field = upload(
-                        device,
-                        queue,
-                        FEEDBACK,
-                        &[(f.size[0], f.size[1], bytemuck::cast_slice(&field))],
-                    );
-                    self.photos.push((p.id, [image, field]));
-                }
-            }
-            self.photos.retain(|(id, _)| key[..3].contains(id));
-            if p.pile.is_none() {
-                self.pile = None;
-            }
             let find = |id| self.photos.iter().find(|(i, _)| *i == id).map(|p| &p.1);
-            let (Some(a), Some(b), Some(c)) = (find(p.now.id), find(before.id), find(after.id)) else {
+            let (Some(a), Some(b), Some(c)) = (find(now), find(last), find(after.id)) else {
                 return;
             };
-            let before = self.still.as_ref().filter(|_| held).map_or(&b[0], |s| &s.1);
+            let with_word = |id, plain| self.press.inked(id).unwrap_or(plain);
+            let before = self.still.as_ref().filter(|_| held).map_or(with_word(last, &b[0]), |s| &s.1);
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("visuels.photos"),
                 layout: &self.photo_layout,
                 entries: &[
-                    view_entry(0, &a[0]),
+                    view_entry(0, with_word(now, &a[0])),
                     view_entry(1, before),
                     view_entry(2, &a[1]),
                     view_entry(4, &c[0]),
@@ -1051,14 +1245,6 @@ impl Bank {
                 ],
             });
             self.photo_group = Some((key, group));
-        }
-        for (p, still) in [&p.now, &p.before].into_iter().zip(&p.stills) {
-            if let Some(s) = still
-                && let Some((_, v)) = self.photos.iter().find(|(id, _)| *id == p.id)
-            {
-                let levels = s.levels.iter().map(|l| (l.width(), l.height(), l.as_raw().as_slice()));
-                fill(queue, v[0].texture(), 0, levels);
-            }
         }
     }
 
@@ -1155,7 +1341,9 @@ fn upload(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     fill(queue, &texture, 0, levels.iter().copied());
@@ -1272,6 +1460,7 @@ impl Visualizer for ShaderVisual {
             Kind::Train => ("train", "Train", "Un train qui traverse villes, campagnes et bords de mer"),
             Kind::Shore => ("plage", "Plage", "La mer et le sable vus du ciel, à toute heure"),
             Kind::Deck => ("vinyle", "Vinyle", "Le décor de la platine"),
+            Kind::Text => ("mots", "Mots", "Texte"),
             Kind::Photo => ("photo", "Photo", "Diaporama"),
         };
         let family = match self.kind {
@@ -1280,7 +1469,7 @@ impl Visualizer for ShaderVisual {
             Kind::Terrain | Kind::City | Kind::Tunnel | Kind::Sculpture | Kind::House => Family::Deep,
             Kind::Orbit | Kind::Planets => Family::Deep,
             Kind::Seventies | Kind::Eighties | Kind::Y2k | Kind::Retro | Kind::Tube => Family::Eras,
-            Kind::Photo => Family::Words,
+            Kind::Text | Kind::Photo => Family::Words,
             _ => Family::Flat,
         };
         Info { family, id, name, description, animated: true, drawn: false }
@@ -1303,7 +1492,7 @@ impl Visualizer for ShaderVisual {
             [u.sky, u.land] = sky.pack();
             let h = f.sound.hits;
             u.up = [h[KICK], h[SNARE], h[HAT], h[BASS]];
-            u.ahead = [h[VOICE], h[DROP], f.sound.surge, 0.0];
+            u.ahead = [h[TUNE], h[DROP], f.sound.surge, 0.0];
             [u.view, u.before] = letters::pack(f.title, f.artist, f.year);
         }
         Some(s)
@@ -1372,6 +1561,11 @@ pub fn is_light(c: Color32) -> bool {
 pub(crate) mod tests {
     use super::*;
 
+    /// Fait comme si ce shader était construit, pour les essais sans carte graphique.
+    pub fn mark_ready(key: Key) {
+        ready_set().get_or_insert_default().insert(key);
+    }
+
     pub fn keys() -> impl Iterator<Item = Key> {
         Kind::ALL.into_iter().flat_map(|kind| {
             let n = if kind == Kind::Photo { EFFECTS as u8 } else { 1 };
@@ -1400,6 +1594,32 @@ pub(crate) mod tests {
         assert_eq!(names[names.len() - 20..], end.split(' ').collect::<Vec<_>>());
     }
 
+    /// Les mots ne suivent que les basses : ni battement, ni spectre, ni mélodie.
+    #[test]
+    fn words_follow_the_bass_alone() {
+        let own = |path: &str| {
+            let text = std::fs::read_to_string(path).unwrap();
+            text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+        };
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("shaders/text");
+        let mut seen = 0;
+        for file in std::fs::read_dir(root).unwrap().flatten() {
+            let text = own(&file.path().to_string_lossy());
+            for other in ["u.beat", "u.energy", "u.bands", "u.peaks", "u.wave", "u.onset", "u.level", "u.up"]
+            {
+                assert!(!text.contains(other), "{:?} suit {other}", file.file_name());
+            }
+            for other in ["band(", "peak(", "wave(", "loopband(", "note(", "sub("] {
+                let used = text.match_indices(other).any(|(i, _)| {
+                    !text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_')
+                });
+                assert!(!used, "{:?} suit {other}", file.file_name());
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, text::EFFECTS.len() + 1);
+    }
+
     #[test]
     fn shaders_are_valid_wgsl() {
         let mut all: Vec<(String, String)> = keys().map(|k| (format!("{k:?}"), k.source())).collect();
@@ -1408,6 +1628,11 @@ pub(crate) mod tests {
         {
             all.push((name.into(), with_common(&text)));
         }
+        all.push(("shrink".into(), shrink_text().into_owned()));
+        all.extend(
+            (0..text::EFFECTS.len())
+                .map(|i| (format!("texte {}", text::EFFECTS[i].name), Use::Scene.key(i).source())),
+        );
         let errors: Vec<String> = all
             .iter()
             .filter_map(|(name, text)| validate(text).err().map(|e| format!("{name}\n{e}")))

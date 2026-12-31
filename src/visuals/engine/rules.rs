@@ -1,6 +1,7 @@
 //! Choix automatique : quelle scène convient à ce passage du morceau.
 
 use super::scene::{Scene, Source};
+use crate::deal::{Among, Deal, has};
 use m36_analyse::{Moment, Mood, SoundFrame, TrackMap};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -32,7 +33,7 @@ impl When {
     pub fn holds(&self, f: &SoundFrame, mood: Option<Mood>) -> bool {
         match self {
             Self::Always => true,
-            Self::Bpm(a, b) => f.steady > 0.1 && (*a..*b).contains(&f.bpm),
+            Self::Bpm(a, b) => f.steady > 0.3 && (*a..*b).contains(&f.bpm),
             Self::Dominant(s) => {
                 let i = f.dominant();
                 match s {
@@ -73,14 +74,81 @@ impl When {
     }
 }
 
+/// Moment de changer : un nouveau passage du morceau, ou trop longtemps la même image. Toujours sur
+/// un temps fort.
 #[derive(Debug, Default)]
-pub struct Director {
-    current: Option<String>,
+struct Timing {
     age: f32,
     last_beat: u32,
     last_section: Option<(u64, usize)>,
-    turn: u64,
     waiting: bool,
+}
+
+impl Timing {
+    /// Vrai s'il faut changer maintenant. `gone` : ce qui est à l'écran n'existe plus.
+    fn due(&mut self, gone: bool, f: &SoundFrame, map: Option<&TrackMap>, m: &Moment, dt: f32) -> bool {
+        self.age += dt;
+        let beat = f.beat_count != self.last_beat;
+        self.last_beat = f.beat_count;
+        let section = map.map(|x| (x.seed, m.section));
+        if section != self.last_section {
+            self.last_section = section;
+            self.waiting = true;
+        }
+        // Sans rythme, le changement n'attend pas indéfiniment.
+        let ready = beat || self.age > LONGEST + 4.0 || (self.age > SHORTEST + 4.0 && self.waiting);
+        let due = gone || (self.age > SHORTEST && ready && (self.old() || self.waiting));
+        self.waiting &= !due;
+        due
+    }
+
+    fn old(&self) -> bool {
+        self.age > LONGEST
+    }
+}
+
+/// Variante du moment d'une animation en automatique, parmi celles que l'auditeur a cochées.
+#[derive(Default)]
+pub struct Rota {
+    of: String,
+    now: usize,
+    timing: Timing,
+    deal: Deal,
+}
+
+impl Rota {
+    /// Fait passer le temps ; à appeler une fois par image. `held` : la musique est arrêtée.
+    pub fn step(
+        &mut self,
+        id: &str,
+        among: Among,
+        f: &SoundFrame,
+        map: Option<&TrackMap>,
+        m: &Moment,
+        (dt, held): (f32, bool),
+    ) {
+        let ticked: Vec<usize> = (0..128).filter(|i| has(among, *i)).collect();
+        let gone = self.of != id || !ticked.contains(&self.now);
+        if (held && !gone) || !self.timing.due(gone, f, map, m, dt) {
+            return;
+        }
+        let old = if self.of == id { Some(self.now) } else { None };
+        self.of = id.into();
+        self.now = self.deal.draw(&ticked, old.as_slice()).unwrap_or(0);
+        self.timing.age = 0.0;
+    }
+
+    /// Variante à montrer pour cette animation, si elle est bien celle qui tourne.
+    pub fn of(&self, id: &str) -> Option<usize> {
+        (self.of == id).then_some(self.now)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Director {
+    current: Option<String>,
+    timing: Timing,
+    turn: u64,
 }
 
 impl Director {
@@ -93,26 +161,15 @@ impl Director {
         m: &Moment,
         dt: f32,
     ) -> Option<&str> {
-        self.age += dt;
-        let beat = f.beat_count != self.last_beat;
-        self.last_beat = f.beat_count;
-        let section = map.map(|x| (x.seed, m.section));
-        if section != self.last_section {
-            self.last_section = section;
-            self.waiting = true;
-        }
         let gone = self.current.as_ref().is_none_or(|c| !scenes.iter().any(|s| s.name == *c));
-        let old = self.age > LONGEST;
-        // Sans rythme, le changement n'attend pas indéfiniment.
-        let ready = beat || self.age > LONGEST + 4.0 || (self.age > SHORTEST + 4.0 && self.waiting);
-        if gone || (self.age > SHORTEST && ready && (old || self.waiting)) {
-            self.waiting = false;
+        if self.timing.due(gone, f, map, m, dt) {
+            let old = self.timing.old();
             let next = self.pick(scenes, f, map, m, old);
             if next.is_some() && next != self.current {
                 self.current = next;
-                self.age = 0.0;
+                self.timing.age = 0.0;
             } else if old {
-                self.age = SHORTEST;
+                self.timing.age = SHORTEST;
             }
         }
         self.current.as_deref()
@@ -198,7 +255,13 @@ mod tests {
             sections: [0u32, 12_000, 14_000, 40_000]
                 .iter()
                 .enumerate()
-                .map(|(i, s)| Section { start_ms: *s, mood: Mood::ALL[i % 4], group: i as u8, level: 200 })
+                .map(|(i, s)| Section {
+                    start_ms: *s,
+                    mood: Mood::ALL[i % 4],
+                    group: i as u8,
+                    level: 200,
+                    trust: 230,
+                })
                 .collect(),
             duration_ms: 90_000,
             seed: 77,
@@ -229,6 +292,39 @@ mod tests {
             assert!((t * 2.0).fract() < 0.05, "changement hors du temps : {t}");
         }
         assert_eq!(a, run(), "même morceau, mêmes scènes");
+    }
+
+    /// En automatique, une variante cochée prend le relais à chaque passage, jamais une autre.
+    #[test]
+    fn ticked_variants_take_turns() {
+        let (mut r, m) = (Rota::default(), Moment::default());
+        let among: Among = 0b10110;
+        let mut seen = Vec::new();
+        for i in 0..(300 * 30) {
+            let t = f64::from(i) / 30.0;
+            let mut f = frame(120.0, 14, 0.4);
+            f.beat_count = (t * 2.0) as u32;
+            r.step("maison", among, &f, None, &m, (1.0 / 30.0, false));
+            let now = r.of("maison").unwrap();
+            assert!(has(among, now));
+            if seen.last() != Some(&now) {
+                seen.push(now);
+            }
+        }
+        // Cinq minutes sans carte : une variante dure entre 8 et 50 secondes.
+        assert!((6..=37).contains(&seen.len()), "{seen:?}");
+        assert!([1, 2, 4].iter().all(|v| seen.contains(v)));
+        assert_eq!(r.of("spectre"), None);
+        // Décochée, elle part aussitôt ; en pause, rien d'autre ne change.
+        let now = r.of("maison").unwrap();
+        let f = frame(120.0, 14, 0.4);
+        r.step("maison", among & !(1 << now), &f, None, &m, (0.0, true));
+        let next = r.of("maison").unwrap();
+        assert_ne!(next, now);
+        for _ in 0..9000 {
+            r.step("maison", among, &f, None, &m, (0.1, true));
+        }
+        assert_eq!(r.of("maison"), Some(next));
     }
 
     #[test]

@@ -4,14 +4,17 @@
 //! animation prépare le refrain avant qu'il n'arrive.
 
 use crate::bands;
-use crate::hits::{self, KINDS, Pulse, Struck};
+use crate::events::{self, Event, Feel, Mark};
+use crate::hits::{self, ACCENT, KINDS, Pulse, Struck};
 use crate::rhythm;
 use crate::spectrum::Spectrum;
+use crate::style::{Style, Traits};
 use crate::tonal::{self, ChromaMap};
+use crate::voice::{self, Voice};
 use serde::{Deserialize, Serialize};
 
 /// À augmenter dès que le calcul change : les cartes enregistrées sont alors refaites.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 /// Cadence de travail conseillée ; `Builder` accepte toute valeur proche.
 pub const RATE: f32 = 22_050.0;
 /// Au-delà, l'analyse en direct suffit : un mix de deux heures prendrait trop de mémoire.
@@ -21,6 +24,8 @@ pub const WAVE_RATE: f32 = 20.0;
 
 const WIN: usize = 1024;
 const HOP: usize = 256;
+/// Trames entre deux écoutes de la voix.
+const HEAR: usize = 2;
 const LONG: usize = 4096;
 /// Énergie fine, pour placer une attaque à quelques millisecondes.
 const FINE: usize = 64;
@@ -29,6 +34,10 @@ const LOWEST: f32 = 40.0;
 const HIGHEST: f32 = 10_000.0;
 /// Trames comparées pour mesurer une montée.
 const LAG: usize = 2;
+/// Bandes des graves (jusqu'à 500 Hz), des médiums (jusqu'à 4 kHz) et des aigus ; et bandes du seul bas
+/// du spectre, jusqu'à 160 Hz.
+const CUTS: [usize; 4] = [0, 15, 27, BINS];
+const DEEP: usize = 8;
 
 /// Intensité d'un passage. Couplet et refrain ne se devinent pas de façon sûre ; ceci, si.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -56,7 +65,12 @@ pub struct Section {
     pub group: u8,
     /// Force par rapport au reste du morceau, 0 à 255.
     pub level: u8,
+    /// Confiance dans les temps sur ce passage, 0 à 255.
+    pub trust: u8,
 }
+
+/// Au-dessus, un passage suit la grille des temps ; en dessous, les événements.
+pub const SURE: f32 = 0.55;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Onset {
@@ -75,7 +89,7 @@ pub struct TrackMap {
     pub version: u8,
     pub duration_ms: u32,
     pub bpm: f32,
-    /// Confiance dans les temps, de 0 à 1.
+    /// Confiance dans les temps, de 0 à 1, moyenne du morceau.
     pub steady: f32,
     pub beats_ms: Vec<u32>,
     /// Rang, de 0 à 3, du premier temps de mesure.
@@ -94,6 +108,14 @@ pub struct TrackMap {
     pub drums: Vec<u32>,
     /// Frappes suivies quand le choix est automatique.
     pub auto: Vec<Struck>,
+    /// Coups de basse, avec leur force.
+    pub lows: Vec<Mark>,
+    /// Montées, drops, pauses et contretemps, par instant croissant.
+    pub events: Vec<Event>,
+    /// Volume et présence de la voix, `events::FLOW_RATE` fois par seconde.
+    pub flow: Vec<[u8; 2]>,
+    /// Style annoncé par l'étiquette, sinon deviné au son.
+    pub style: Style,
 }
 
 /// La dernière frappe suivie, à un instant donné.
@@ -120,6 +142,8 @@ pub struct Moment {
     pub section: usize,
     pub mood: Mood,
     pub level: f32,
+    /// Confiance dans les temps, ici.
+    pub trust: f32,
     /// Avancement dans la section.
     pub progress: f32,
     /// Secondes avant la section suivante, et son intensité.
@@ -128,9 +152,23 @@ pub struct Moment {
 }
 
 impl TrackMap {
-    /// Vrai si les temps sont assez réguliers pour s'y fier.
+    /// Vrai si les temps sont assez réguliers pour s'y fier d'un bout à l'autre. Un peu en dessous du
+    /// seuil d'un passage : une pause au milieu ne disqualifie pas le morceau.
     pub fn on_beat(&self) -> bool {
-        self.steady > 0.12 && self.beats_ms.len() > 8
+        self.steady > SURE - 0.12 && self.beats_ms.len() > 8
+    }
+
+    /// Montée, drop, pause, souffle et voix à cet instant.
+    pub fn feel(&self, secs: f64) -> Feel {
+        events::feel(&self.events, &self.flow, secs)
+    }
+
+    /// Dernier coup de basse : son rang, les secondes depuis lui, et sa force de 0 à 1.
+    pub fn low(&self, secs: f64) -> (u32, f32, f32) {
+        let ms = (secs.max(0.0) * 1000.0) as u32;
+        let k = self.lows.partition_point(|l| l.0 <= ms);
+        let last = k.checked_sub(1).map(|i| self.lows[i]);
+        last.map_or((0, 1e3, 0.0), |l| (k as u32, (ms - l.0) as f32 / 1000.0, f32::from(l.1) / 255.0))
     }
 
     pub fn at(&self, secs: f64) -> Moment {
@@ -154,6 +192,7 @@ impl TrackMap {
             m.section = s;
             m.mood = sec.mood;
             m.level = f32::from(sec.level) / 255.0;
+            m.trust = f32::from(sec.trust) / 255.0;
             m.progress = (ms.saturating_sub(sec.start_ms) as f32 / (end - sec.start_ms) as f32).min(1.0);
             m.next_in = end.saturating_sub(ms) as f32 / 1000.0;
             m.next = next.map(|n| n.mood);
@@ -198,7 +237,7 @@ impl TrackMap {
             let next = list.get(list.partition_point(|h| *h < ms(from)))?;
             (*next <= ms(to)).then(|| f64::from(*next) / 1000.0)
         };
-        let deep = !matches!(pulse, Pulse::Snare | Pulse::Hat | Pulse::Voice);
+        let deep = !matches!(pulse, Pulse::Snare | Pulse::Hat | Pulse::Tune);
         deep.then(|| first(&self.hits[crate::hits::DROP])).flatten().or_else(|| match pulse {
             Pulse::Auto => {
                 let k = self.auto.partition_point(|h| h.0 < ms(from));
@@ -238,8 +277,12 @@ pub struct Builder {
     rate: f32,
     short: Spectrum,
     long: Spectrum,
+    wide: Spectrum,
     chroma: ChromaMap,
+    voice: Voice,
+    /// Somme et différence des deux voies.
     buf: Vec<f32>,
+    side: Vec<f32>,
     at: usize,
     samples: usize,
     /// Niveaux de 0 à 1 (décibels) par trame.
@@ -247,6 +290,9 @@ pub struct Builder {
     amps: Vec<[f32; 3]>,
     fine: Vec<f32>,
     chromas: Vec<[f32; 12]>,
+    /// Toutes les `HEAR` trames : présence de la voix, et part centrée de chaque bande.
+    sung: Vec<f32>,
+    centre: Vec<[u8; BINS]>,
 }
 
 impl Builder {
@@ -255,25 +301,34 @@ impl Builder {
             rate,
             short: Spectrum::new(WIN),
             long: Spectrum::new(LONG),
+            wide: Spectrum::new(LONG),
             chroma: ChromaMap::new(LONG, rate),
+            voice: Voice::new(LONG, rate),
             buf: Vec::new(),
+            side: Vec::new(),
             at: 0,
             samples: 0,
             frames: Vec::new(),
             amps: Vec::new(),
             fine: Vec::new(),
             chromas: Vec::new(),
+            sung: Vec::new(),
+            centre: Vec::new(),
         }
     }
 
-    pub fn push(&mut self, mono: &[f32]) {
-        self.samples += mono.len();
-        self.buf.extend(mono.iter().map(|v| if v.is_finite() { *v } else { 0.0 }));
+    /// Demi-somme et demi-différence des deux voies ; la seconde peut manquer, pour un son en mono.
+    pub fn push(&mut self, mid: &[f32], side: &[f32]) {
+        let clean = |v: f32| if v.is_finite() { v } else { 0.0 };
+        self.samples += mid.len();
+        self.buf.extend(mid.iter().map(|v| clean(*v)));
+        self.side.extend((0..mid.len()).map(|i| clean(side.get(i).copied().unwrap_or(0.0))));
         while self.buf.len() - self.at >= LONG {
             self.frame();
         }
         if self.at > 1 << 16 {
             self.buf.drain(..self.at);
+            self.side.drain(..self.at);
             self.at = 0;
         }
     }
@@ -294,17 +349,29 @@ impl Builder {
         self.fine.extend(
             x[..HOP].as_chunks::<FINE>().0.iter().map(|c| c.iter().map(|v| v * v).sum::<f32>() / FINE as f32),
         );
-        if (self.frames.len() - 1).is_multiple_of(LONG / HOP / 2) {
+        if (self.frames.len() - 1).is_multiple_of(HEAR) {
             self.long.compute_mono(x);
-            self.chromas.push(self.chroma.fold(&self.long.power));
+            if (self.frames.len() - 1).is_multiple_of(LONG / HOP / 2) {
+                self.chromas.push(self.chroma.fold(&self.long.power));
+            }
+            self.wide.compute_mono(&self.side[self.at..self.at + LONG]);
+            let (mid, side) = (&self.long.power, &self.wide.power);
+            self.sung.push(self.voice.hear(mid, side, (HEAR * HOP) as f32 / self.rate));
+            let step = self.rate / LONG as f32;
+            self.centre.push(std::array::from_fn(|i| {
+                let of = |p: &[f32]| bands::energy(p, step, edge(i), edge(i + 1));
+                let (m, s) = (of(mid), of(side));
+                ((1.0 - s / m.max(1e-12)).clamp(0.0, 1.0) * 255.0) as u8
+            }));
         }
         self.at += HOP;
     }
 
-    /// `None` si le morceau est trop court ou muet.
-    pub fn finish(mut self) -> Option<TrackMap> {
+    /// `None` si le morceau est trop court ou muet. `known` : style donné par l'étiquette du fichier.
+    pub fn finish(mut self, known: Option<Style>) -> Option<TrackMap> {
         let real = self.samples / HOP;
         self.buf.resize(self.buf.len() + LONG, 0.0);
+        self.side.resize(self.buf.len(), 0.0);
         while self.frames.len() < real {
             self.frame();
         }
@@ -313,10 +380,12 @@ impl Builder {
         if (real as f32) < fps * 2.0 || loud < 1e-4 {
             return None;
         }
-        let groups = self.flux();
+        // Tout ce qui pilote les animations se mesure sur les instruments, voix écartée.
+        let keep = self.instruments();
+        let groups = self.flux(&keep);
         let total: Vec<f32> = groups.iter().map(|g| g[0] * 1.5 + g[1] + g[2] * 0.7).collect();
-        let (guess, steady) = rhythm::tempo(&total, fps, &mut vec![0.0; total.len()]);
-        let hits = hits::find(&self.frames, fps).map(|l| {
+        let (guess, _) = rhythm::tempo(&total, fps, &mut vec![0.0; total.len()]);
+        let mut hits = hits::find(&self.frames, &keep, fps).map(|l| {
             let mut l: Vec<u32> = l.into_iter().map(|t| self.instant(t)).collect();
             l.sort_unstable();
             l.dedup();
@@ -335,13 +404,87 @@ impl Builder {
         let (key, key_strength) = tonal::key(&sum).unwrap_or((-1, 0.0));
         let downbeat = self.downbeat(&beats, &groups);
         let beats_ms: Vec<u32> = beats.iter().map(|b| self.ms(*b)).collect();
-        let sections = self.sections(&beats_ms, downbeat);
         let duration_ms = (self.samples as f64 / f64::from(self.rate) * 1000.0) as u32;
-        let sure = steady > 0.12 && beats_ms.len() > 8;
-        let map = TrackMap {
+
+        // Confiance dans la grille, tranche par tranche, puis en moyenne.
+        let within = |list: &[u32], a: usize, b: usize| {
+            let (a, b) = (self.ms(a), self.ms(b));
+            let (i, j) = (list.partition_point(|x| *x < a), list.partition_point(|x| *x < b));
+            i..j
+        };
+        // La voix n'est pas écartée ici : au centre avec la batterie, elle emporterait la preuve du rythme.
+        let raw = self.flux(&vec![[1.0; BINS]; self.frames.len()]);
+        let curve = |w: [f32; 3]| -> Vec<f32> {
+            raw.iter().map(|g| g[0] * w[0] + g[1] * w[1] + g[2] * w[2]).collect()
+        };
+        let curves = [[1.5, 1.0, 0.7], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].map(curve);
+        let trusts = rhythm::trust(curves.each_ref().map(|c| &c[..]), &beats, fps, |a, b| {
+            fit(&beats_ms[within(&beats_ms, a, b)], &drums[within(&drums, a, b)])
+        });
+        let known_trusts: Vec<f32> = trusts.iter().flatten().copied().collect();
+        let steady = known_trusts.iter().sum::<f32>() / known_trusts.len().max(1) as f32;
+        let mut sections = self.sections(&beats_ms, downbeat);
+        let ends: Vec<u32> = sections.iter().skip(1).map(|s| s.start_ms).chain([duration_ms]).collect();
+        for (s, end) in sections.iter_mut().zip(ends) {
+            // Les tranches dont le milieu tombe dans le passage ; à défaut, la plus proche.
+            let middle = |i: usize| ((i as f32 * rhythm::EVERY + rhythm::JUDGED * 0.5) * 1000.0) as u32;
+            let inside: Vec<f32> = trusts
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| (s.start_ms..end).contains(&middle(*i)))
+                .filter_map(|(_, t)| *t)
+                .collect();
+            let near = || {
+                let i = (s.start_ms as f32 / 1000.0 / rhythm::EVERY) as usize;
+                trusts.get(i.min(trusts.len().saturating_sub(1))).copied().flatten().unwrap_or(0.0)
+            };
+            let t = if inside.is_empty() { near() } else { inside.iter().sum::<f32>() / inside.len() as f32 };
+            s.trust = (t * 255.0) as u8;
+        }
+
+        let traits = self.traits(steady, drums.len() as f32 * 60_000.0 / duration_ms.max(1) as f32);
+        let style = known.unwrap_or_else(|| Style::guess(&traits));
+        // Une attaque marque par sa montée et par la force où elle arrive.
+        let after = |t: usize, a: usize, b: usize| {
+            let f = self.frames.get(t + 1).unwrap_or(&self.frames[t]);
+            f[a..b].iter().sum::<f32>() / (b - a) as f32
+        };
+        let (gap, taste) = events::taste(style);
+        let accents: Vec<f32> = groups
+            .iter()
+            .enumerate()
+            .map(|(t, g)| (0..3).map(|k| taste[k] * g[k] * after(t, CUTS[k], CUTS[k + 1]).powi(2)).sum())
+            .collect();
+        let marks = |force: &[f32], gap: f32, least: f32| -> Vec<Mark> {
+            let mut m: Vec<Mark> = events::marks(force, fps, gap, least)
+                .into_iter()
+                .map(|(t, f)| (self.instant(t), f))
+                .collect();
+            m.sort_unstable();
+            m.dedup_by_key(|m| m.0);
+            m
+        };
+        let accents = marks(&accents, gap, 0.5);
+        hits[ACCENT] = accents.iter().map(|m| m.0).collect();
+        let deep: Vec<f32> = (0..self.frames.len())
+            .map(|t| {
+                let old = t.checked_sub(LAG).map_or(&[0.0; BINS], |o| &self.frames[o]);
+                let rise = (0..DEEP).map(|b| (self.frames[t][b] - old[b]).max(0.0)).sum::<f32>();
+                rise / DEEP as f32 * after(t, 0, DEEP).powi(2)
+            })
+            .collect();
+        let lows = marks(&deep, 0.22, 0.42);
+
+        let (volume, bass) = self.volumes();
+        let mut events = events::arcs(&volume, &bass, events::FLOW_RATE, &lows);
+        let place = |ms: u32| sections.partition_point(|s| s.start_ms <= ms).saturating_sub(1);
+        let sure = |ms: u32| sections.get(place(ms)).is_some_and(|s| f32::from(s.trust) > SURE * 255.0);
+        events.extend(events::syncopes(&accents, &beats_ms, sure));
+        events.sort_by_key(|e| e.ms);
+        Some(TrackMap {
             version: VERSION,
             duration_ms,
-            auto: hits::choose(&hits, &beats_ms, sure, &sections, duration_ms),
+            auto: hits::choose(&hits, &beats_ms, &sections, duration_ms),
             drums,
             hits,
             bpm,
@@ -350,12 +493,103 @@ impl Builder {
             downbeat,
             onsets: self.onsets(&groups),
             seed: self.seed(&sum),
+            flow: self.flow(&volume),
             sections,
             key,
             key_strength,
             wave: self.wave(loud),
+            lows,
+            events,
+            style,
+        })
+    }
+
+    /// Volume et graves en décibels, `events::FLOW_RATE` fois par seconde.
+    fn volumes(&self) -> (Vec<f32>, Vec<f32>) {
+        let step = self.rate / HOP as f32 / events::FLOW_RATE;
+        let n = (self.frames.len() as f32 / step) as usize;
+        let part = |i: usize| (i as f32 * step) as usize..((i + 1) as f32 * step) as usize;
+        let db = |v: f32| 10.0 * v.max(1e-9).log10();
+        let volume = |i: usize| {
+            let a = &self.amps[part(i)];
+            db(a.iter().flatten().map(|v| v * v).sum::<f32>() / a.len().max(1) as f32)
         };
-        Some(map)
+        let bass = |i: usize| {
+            let f = &self.frames[part(i)];
+            f.iter().map(|r| r[..DEEP].iter().sum::<f32>()).sum::<f32>() / (f.len().max(1) * DEEP) as f32
+                * 80.0
+        };
+        ((0..n).map(volume).collect(), (0..n).map(bass).collect())
+    }
+
+    /// Souffle du morceau : volume sur deux secondes, ramené entre son plus bas et son plus haut, et voix.
+    fn flow(&self, volume: &[f32]) -> Vec<[u8; 2]> {
+        let reach = events::FLOW_RATE as usize;
+        let slow: Vec<f32> = (0..volume.len())
+            .map(|i| {
+                let near = &volume[i.saturating_sub(reach)..(i + reach + 1).min(volume.len())];
+                near.iter().sum::<f32>() / near.len() as f32
+            })
+            .collect();
+        let top = slow.iter().copied().fold(f32::MIN, f32::max);
+        // Un morceau égal ne doit pas paraître respirer : douze décibels d'écart au moins.
+        let low = slow.iter().copied().fold(f32::MAX, f32::min).clamp(top - 34.0, top - 12.0);
+        let step = self.rate / (HOP * HEAR) as f32 / events::FLOW_RATE;
+        slow.iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let sung = self.sung.get((i as f32 * step) as usize + self.lead()).or(self.sung.last());
+                [(v - low) / (top - low), sung.copied().unwrap_or(0.0)]
+                    .map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8)
+            })
+            .collect()
+    }
+
+    /// Retard de la mesure de voix, en écoutes : elle se souvient des derniers instants.
+    fn lead(&self) -> usize {
+        (0.40 * self.rate / (HOP * HEAR) as f32) as usize
+    }
+
+    /// Part de chaque bande laissée aux instruments, trame par trame : une voix présente retire ce qui
+    /// se trouve au centre, sauf dans les graves et l'extrême aigu.
+    fn instruments(&self) -> Vec<[f32; BINS]> {
+        let zone: [f32; BINS] = std::array::from_fn(|b| {
+            voice::reach(LOWEST * (HIGHEST / LOWEST).powf((b as f32 + 0.5) / BINS as f32))
+        });
+        let lead = self.lead();
+        (0..self.frames.len())
+            .map(|t| {
+                let i = t / HEAR;
+                let sung = self.sung.get(i + lead).or(self.sung.last()).copied().unwrap_or(0.0);
+                let centre = self.centre.get(i).unwrap_or(&[0; BINS]);
+                std::array::from_fn(|b| 1.0 - zone[b] * sung * f32::from(centre[b]) / 255.0)
+            })
+            .collect()
+    }
+
+    /// Ce qui trahit le style d'un morceau, mesuré sur ses passages audibles.
+    fn traits(&self, trust: f32, drums: f32) -> Traits {
+        let level = |t: usize, a: usize, b: usize| self.frames[t][a..b].iter().sum::<f32>() / (b - a) as f32;
+        let mut heard: Vec<(f32, usize)> =
+            (0..self.frames.len()).step_by(4).map(|t| (level(t, 0, BINS), t)).collect();
+        heard.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let loud = &heard[heard.len() / 4..];
+        let n = loud.len().max(1) as f32;
+        let mean = |a: usize, b: usize| loud.iter().map(|(_, t)| level(*t, a, b)).sum::<f32>() / n;
+        let (deep, body, mid, high) = (mean(0, 5), mean(8, 14), mean(16, 23), mean(27, BINS));
+        let at = |share: f32| heard[((heard.len() - 1) as f32 * share) as usize].0;
+        let lags = |t: usize| (self.frames[t][24] - self.frames[t.saturating_sub(LAG)][24]).abs();
+        Traits {
+            trust,
+            drums,
+            deep: deep - body,
+            range: at(0.9) - at(0.1),
+            grit: mid - body,
+            air: high - mid,
+            voice: self.sung.iter().sum::<f32>() / self.sung.len().max(1) as f32,
+            busy: loud.iter().map(|(_, t)| lags(*t)).sum::<f32>() / n,
+            loud: mean(0, BINS),
+        }
     }
 
     /// Place les temps. L'autocorrélation confond volontiers un tempo avec ses deux tiers ou ses trois
@@ -397,18 +631,16 @@ impl Builder {
         (at.max(0.0) / self.rate * 1000.0).round() as u32
     }
 
-    /// Montée du son par trame dans les graves, les médiums et les aigus.
-    fn flux(&self) -> Vec<[f32; 3]> {
-        let of = |hz: f32| ((hz / LOWEST).ln() / (HIGHEST / LOWEST).ln() * BINS as f32).round() as usize;
-        let cuts = [0, of(500.0), of(4000.0), BINS];
+    /// Montée du son par trame dans les graves, les médiums et les aigus ; `keep` : part des instruments.
+    fn flux(&self, keep: &[[f32; BINS]]) -> Vec<[f32; 3]> {
         (0..self.frames.len())
             .map(|t| {
                 let zero = [0.0; BINS];
                 let old = if t >= LAG { &self.frames[t - LAG] } else { &zero };
                 std::array::from_fn(|g| {
-                    let r = cuts[g]..cuts[g + 1];
+                    let r = CUTS[g]..CUTS[g + 1];
                     let n = r.len() as f32;
-                    r.map(|i| (self.frames[t][i] - old[i]).max(0.0)).sum::<f32>() / n
+                    r.map(|i| (self.frames[t][i] - old[i]).max(0.0) * keep[t][i]).sum::<f32>() / n
                 })
             })
             .collect()
@@ -597,6 +829,7 @@ impl Builder {
                 mood,
                 group: group.min(255) as u8,
                 level: (here * 255.0) as u8,
+                trust: 0,
             });
         }
         out.dedup_by_key(|s| s.start_ms);
@@ -707,8 +940,8 @@ mod tests {
 
     fn map(x: &[f32]) -> TrackMap {
         let mut b = Builder::new(RATE);
-        x.chunks(4000).for_each(|c| b.push(c));
-        b.finish().unwrap()
+        x.chunks(4000).for_each(|c| b.push(c, &[]));
+        b.finish(None).unwrap()
     }
 
     #[test]
@@ -881,8 +1114,8 @@ mod tests {
     fn silence_and_scraps_have_no_map() {
         let none = |x: &[f32]| {
             let mut b = Builder::new(RATE);
-            b.push(x);
-            b.finish().is_none()
+            b.push(x, &[]);
+            b.finish(None).is_none()
         };
         assert!(none(&[]) && none(&[0.5; 3000]) && none(&vec![0.0; 200_000]));
         assert!(!none(
@@ -895,5 +1128,28 @@ mod tests {
             (m.nearest_beat(0.0), m.nearest_beat(1.2), m.nearest_beat(9.0)),
             (Some(0.5), Some(1.0), Some(1.5))
         );
+    }
+
+    #[test]
+    fn low_strikes_a_drop_and_a_build_are_marked() {
+        // Batterie à 120, douce puis pleine à partir de la trentième seconde.
+        let m =
+            map(&song(
+                120.0,
+                60.0,
+                261.63,
+                |t| if t < 30.0 { 0.05 + 0.05 * (t / 30.0).powi(4) } else { 1.0 },
+            ));
+        let drop = m.events.iter().find(|e| e.kind == crate::events::Kind::Drop).unwrap();
+        assert!(drop.ms.abs_diff(30_000) < 60, "{drop:?}");
+        assert!(m.feel(29.5).tension > 0.5 && m.feel(30.3).impact > 0.6 && m.feel(50.0).impact < 0.01);
+        assert!(m.feel(45.0).swell > 0.8 && m.feel(10.0).swell < 0.3);
+        // Un coup de basse par temps, à dix millisecondes près.
+        let full: Vec<_> = m.lows.iter().filter(|l| l.0 > 30_100 && l.0 < 59_500).collect();
+        let near = full.iter().filter(|l| (l.0 + 10) % 500 < 20).count();
+        assert!(near * 10 >= full.len() * 9 && full.len() >= 28, "{near} sur {}", full.len());
+        let (count, since, force) = m.low(40.1);
+        assert!(count > 0 && since < 0.12 && force > 0.2, "{count} {since} {force}");
+        assert!(m.sections.iter().all(|s| f32::from(s.trust) > SURE * 255.0), "{:?}", m.sections);
     }
 }

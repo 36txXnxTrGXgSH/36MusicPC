@@ -104,8 +104,8 @@ pub(crate) mod fake {
             downbeat: 2,
             onsets,
             sections: vec![
-                Section { start_ms: 0, mood: Mood::Rise, group: 0, level: 150 },
-                Section { start_ms: 40_000, mood: Mood::Full, group: 1, level: 220 },
+                Section { start_ms: 0, mood: Mood::Rise, group: 0, level: 150, trust: 230 },
+                Section { start_ms: 40_000, mood: Mood::Full, group: 1, level: 220, trust: 230 },
             ],
             wave: vec![[120; 3]; (62.0 * WAVE_RATE) as usize],
             seed: 42,

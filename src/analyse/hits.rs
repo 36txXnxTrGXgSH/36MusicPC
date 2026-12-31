@@ -3,17 +3,18 @@
 //! La grille des temps dit où le temps tombe, pas si quelque chose y frappe : sur de vrais morceaux,
 //! une attaque des graves n'y tombe qu'une fois sur trois. Les animations suivent donc les frappes.
 
-use crate::map::{Mood, Section};
+use crate::map::{Mood, SURE, Section};
 use serde::{Deserialize, Serialize};
 
 /// Sortes de frappes reconnues.
-pub const KINDS: usize = 6;
+pub const KINDS: usize = 7;
 pub const KICK: usize = 0;
 pub const SNARE: usize = 1;
 pub const HAT: usize = 2;
 pub const BASS: usize = 3;
-pub const VOICE: usize = 4;
+pub const TUNE: usize = 4;
 pub const DROP: usize = 5;
+pub const ACCENT: usize = 6;
 
 /// Ce que suivent les animations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -28,12 +29,16 @@ pub enum Pulse {
     Drums,
     Hat,
     Bass,
-    Voice,
+    /// Notes des instruments, voix écartée. Le nom enregistré date d'avant ce tri.
+    #[serde(rename = "Voice")]
+    Tune,
     Drop,
+    /// Attaques les plus marquantes, tous instruments réunis.
+    Accent,
 }
 
 impl Pulse {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Auto,
         Self::Beat,
         Self::Kick,
@@ -41,8 +46,9 @@ impl Pulse {
         Self::Drums,
         Self::Hat,
         Self::Bass,
-        Self::Voice,
+        Self::Tune,
         Self::Drop,
+        Self::Accent,
     ];
 
     pub fn name(self) -> &'static str {
@@ -54,8 +60,9 @@ impl Pulse {
             Self::Drums => "Batterie",
             Self::Hat => "Charleston",
             Self::Bass => "Basse",
-            Self::Voice => "Voix et mélodie",
+            Self::Tune => "Mélodie",
             Self::Drop => "Drops",
+            Self::Accent => "Accents",
         }
     }
 
@@ -68,8 +75,9 @@ impl Pulse {
             Self::Drums => &[KICK, SNARE],
             Self::Hat => &[HAT],
             Self::Bass => &[BASS],
-            Self::Voice => &[VOICE],
+            Self::Tune => &[TUNE],
             Self::Drop => &[DROP],
+            Self::Accent => &[ACCENT],
         }
     }
 
@@ -90,16 +98,24 @@ type Row = [f32; N];
 /// caisse claire : environ 10 dB.
 const SHY: f32 = 0.12;
 
-/// Cherche les frappes dans les niveaux (0 à 1, 80 dB) de chaque trame. Numéros de trames, par sorte.
-pub(crate) fn find(frames: &[Row], fps: f32) -> [Vec<usize>; KINDS] {
+/// Durée minimale entre deux frappes d'une même sorte, en secondes.
+pub(crate) const GAPS: [f32; KINDS] = [0.16, 0.20, 0.09, 0.18, 0.22, 0.45, 0.30];
+
+/// Cherche les frappes dans les niveaux (0 à 1, 80 dB) de chaque trame. Numéros de trames, par sorte ;
+/// les accents se calculent à part. `keep` : part des instruments dans chaque bande.
+pub(crate) fn find(frames: &[Row], keep: &[Row], fps: f32) -> [Vec<usize>; KINDS] {
     const LAG: usize = 2;
     let zero = [0.0; N];
     let at = |t: usize| frames.get(t).unwrap_or(&zero);
     let mean = |r: &Row, a: usize, b: usize| r[a..b].iter().sum::<f32>() / (b - a) as f32;
-    let rise = |t: usize, a: usize, b: usize| {
+    let all = [1.0; N];
+    let climb = |t: usize, a: usize, b: usize, keep: &Row| {
         let (now, old) = (at(t), if t >= LAG { at(t - LAG) } else { &zero });
-        (a..b).map(|i| (now[i] - old[i]).max(0.0)).sum::<f32>() / (b - a) as f32
+        (a..b).map(|i| (now[i] - old[i]).max(0.0) * keep[i]).sum::<f32>() / (b - a) as f32
     };
+    let rise = |t: usize, a: usize, b: usize| climb(t, a, b, &all);
+    // La même montée, voix écartée.
+    let played = |t: usize, a: usize, b: usize| climb(t, a, b, &keep[t]);
     // Part de la montée encore là `after` trames plus tard : une note tient, une percussion retombe.
     let kept = |t: usize, a: usize, b: usize, after: usize| {
         let (old, now, later) = (
@@ -123,7 +139,8 @@ pub(crate) fn find(frames: &[Row], fps: f32) -> [Vec<usize>; KINDS] {
         }
         // Un bruit large qui dure un peu ; le charleston n'a que le haut.
         if mid.min(high) > 0.02 && body > high * 0.25 && kept(t, 19, 28, short) > 0.35 {
-            put(SNARE, t, (mid + high) * 0.5 + body * 0.5);
+            // La batterie est au centre, comme la voix : sa nature se lit sur le son entier, sa force non.
+            put(SNARE, t, (played(t, 18, 25) + played(t, 23, 30) + played(t, 9, 15)) * 0.5);
         }
         if air > 0.02 && body < air * 0.5 {
             put(HAT, t, air);
@@ -131,12 +148,12 @@ pub(crate) fn find(frames: &[Row], fps: f32) -> [Vec<usize>; KINDS] {
         if low > 0.02 && kept(t, 0, 10, late) > 0.6 {
             put(BASS, t, rise(t, 0, 10));
         }
-        let tune = rise(t, 13, 24);
+        let tune = played(t, 13, 24);
         if tune > 0.02 && kept(t, 13, 24, late) > 0.5 {
-            put(VOICE, t, tune);
+            put(TUNE, t, tune);
         }
     }
-    let gaps = [0.16, 0.20, 0.09, 0.18, 0.22, 0.45].map(|s| (fps * s) as usize);
+    let gaps = GAPS.map(|s| (fps * s) as usize);
     let mut out: [Vec<usize>; KINDS] = std::array::from_fn(|k| peaks(&raw[k], fps, gaps[k]));
     // Une caisse claire remue aussi les graves : sa frappe ne compte comme grosse caisse que si elle y
     // est presque aussi forte que les vraies.
@@ -220,23 +237,21 @@ fn drops(frames: &[Row], fps: f32, gap: usize) -> Vec<usize> {
 /// Une frappe suivie : son instant, et le rang de sa source dans `Pulse::ALL`.
 pub type Struck = (u32, u8);
 
-/// Choix automatique : dans chaque passage, la source qui porte le rythme.
-pub(crate) fn choose(
-    hits: &[Vec<u32>; KINDS],
-    beats: &[u32],
-    sure: bool,
-    sections: &[Section],
-    end: u32,
-) -> Vec<Struck> {
+/// Choix automatique : dans chaque passage, la source qui porte le rythme. Quand la grille des temps est
+/// sûre, le battement ; sinon rien n'est forcé, et les animations suivent les accents.
+pub(crate) fn choose(hits: &[Vec<u32>; KINDS], beats: &[u32], sections: &[Section], end: u32) -> Vec<Struck> {
     let mut out = Vec::new();
     for (i, s) in sections.iter().enumerate() {
         let to = sections.get(i + 1).map_or(end, |n| n.start_ms);
         let minutes = (to.saturating_sub(s.start_ms)) as f32 / 60_000.0;
         let rate = |k: usize| inside(&hits[k], s.start_ms, to).len() as f32 / minutes.max(0.02);
         let (kick, snare) = (rate(KICK), rate(SNARE));
-        let pulse = if rate(DROP) >= 12.0 && s.mood != Mood::Calm {
+        let sure = f32::from(s.trust) > SURE * 255.0;
+        let pulse = if rate(DROP) >= if sure { 12.0 } else { 20.0 } && s.mood != Mood::Calm {
             Pulse::Drop
-        } else if kick > 150.0 && sure {
+        } else if !sure {
+            Pulse::Accent
+        } else if kick > 150.0 {
             // Des graves à chaque instant : roulement ou basse, le temps se lit mieux sur la grille.
             Pulse::Beat
         } else if kick >= 75.0 {
@@ -245,10 +260,8 @@ pub(crate) fn choose(
             Pulse::Drums
         } else if rate(BASS) >= 25.0 {
             Pulse::Bass
-        } else if sure {
-            Pulse::Beat
         } else {
-            Pulse::Voice
+            Pulse::Beat
         };
         let tag = pulse.index() as u8;
         if pulse == Pulse::Beat {

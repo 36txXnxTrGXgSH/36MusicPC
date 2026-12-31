@@ -8,6 +8,7 @@ mod level;
 mod world;
 
 use crate::climate::{Climate, Place, Sky};
+use crate::deal::{Among, has};
 use crate::{Family, Frame, Info, Visualizer, mix};
 use art::{Canvas, INK, Look, c, ink};
 use egui::{Color32, Rect, TextureHandle, TextureOptions, Ui, pos2};
@@ -402,18 +403,29 @@ fn stride(bpm: f32) -> i32 {
 
 impl Platform {
     /// Décors du pays où l'on est et du suivant. Un pays garde le sien jusqu'à ce qu'on l'ait quitté.
-    fn travel(&mut self, sky: &Sky) -> [(Place, Env); 2] {
+    fn travel(&mut self, sky: &Sky, among: Among) -> [(Place, Env); 2] {
         let lands = match self.lands {
-            None => [(sky.to, Env::of(sky.to, self.turn)); 2],
+            None => [(sky.to, ticked(Env::of(sky.to, self.turn), among, self.turn, None)); 2],
             Some([_, to]) if to.0 != sky.to => {
                 self.turn += 1;
-                [to, (sky.to, Env::of(sky.to, self.turn / 2))]
+                [to, (sky.to, ticked(Env::of(sky.to, self.turn / 2), among, self.turn, Some(to.1)))]
             }
             Some(l) => l,
         };
         self.lands = Some(lands);
         lands
     }
+}
+
+/// Le décor voulu s'il est coché, sinon un autre qui l'est, différent de celui qu'on quitte.
+fn ticked(want: Env, among: Among, turn: usize, old: Option<Env>) -> Env {
+    let on: Vec<Env> =
+        Env::ALL.iter().enumerate().filter(|(i, _)| has(among, i + 1)).map(|(_, e)| *e).collect();
+    if on.is_empty() || on.contains(&want) {
+        return want;
+    }
+    let others: Vec<Env> = on.iter().copied().filter(|e| Some(*e) != old).collect();
+    others.get(turn % others.len().max(1)).copied().unwrap_or(on[0])
 }
 
 impl Visualizer for Platform {
@@ -444,6 +456,10 @@ impl Visualizer for Platform {
         ]
     }
 
+    fn varies(&self) -> bool {
+        true
+    }
+
     fn rest(&mut self) {
         *self = Self::default();
     }
@@ -471,7 +487,7 @@ impl Visualizer for Platform {
             // « Forêt la nuit » : la lune y passe, sans que le jour se lève.
             sky.hour = (1.0 - 0.10 * (sky.hour * TAU).cos()).fract();
         }
-        let lands = self.travel(&sky);
+        let lands = self.travel(&sky, f.look.among);
         let hero = (w as f32 * PLACE) as i32;
         let now = Now { level, secs, clock: f.time, wide: stride(level_bpm), reach: [hero, w as i32 - hero] };
         // Une case à venir est du pays où l'on sera en y arrivant.
@@ -509,7 +525,7 @@ mod tests {
     use m36_analyse::map::Section;
 
     fn song() -> TrackMap {
-        let part = |i: u32, mood| Section { start_ms: i * 16_000, mood, group: 0, level: 120 };
+        let part = |i: u32, mood| Section { start_ms: i * 16_000, mood, group: 0, level: 120, trust: 230 };
         TrackMap {
             duration_ms: 128_000,
             bpm: 120.0,
@@ -649,12 +665,12 @@ mod tests {
     fn a_country_keeps_its_look_until_it_is_left() {
         let mut p = Platform::default();
         let sky = |from, to, border| Sky { from, to, border, ..Sky::default() };
-        let a = p.travel(&sky(Place::Country, Place::Country, -1.0));
+        let a = p.travel(&sky(Place::Country, Place::Country, -1.0), Among::MAX);
         assert_eq!(a[0], a[1]);
-        let b = p.travel(&sky(Place::Country, Place::City, 14.0));
+        let b = p.travel(&sky(Place::Country, Place::City, 14.0), Among::MAX);
         assert_eq!((b[0], b[1].1), (a[1], Env::City));
-        assert_eq!(b, p.travel(&sky(Place::Country, Place::City, -9.0)));
-        let d = p.travel(&sky(Place::City, Place::Paradise, 14.0));
+        assert_eq!(b, p.travel(&sky(Place::Country, Place::City, -9.0), Among::MAX));
+        let d = p.travel(&sky(Place::City, Place::Paradise, 14.0), Among::MAX);
         assert_eq!(d[0], b[1]);
         // Chaque décor finit par servir.
         let all: Vec<Env> = Place::ALL.into_iter().flat_map(|p| (0..3).map(move |i| Env::of(p, i))).collect();

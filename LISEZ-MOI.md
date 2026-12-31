@@ -1,10 +1,10 @@
 # 36MusicPC
 
-Lecteur et gestionnaire de musique pour Windows. Tout reste sur l'ordinateur : pas de compte, pas de télémétrie, pas de connexion à Internet.
+Lecteur et gestionnaire de musique pour Windows. Tout reste chez vous : pas de compte, pas de télémétrie, pas de connexion à Internet.
 
 ## Démarrer
 
-- **Installateur** : `36MusicPC-1.8.0.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
+- **Installateur** : `36MusicPC-1.10.0.msi`, sans droits administrateur. Données dans `%LOCALAPPDATA%\36MusicPC`.
 - **Version portable** : décompresser le zip et lancer `36musicpc.exe`. Données dans le dossier `donnees` voisin.
 - **Depuis les sources** : `demarrer.bat`.
 
@@ -22,6 +22,8 @@ Au premier lancement, choisissez votre dossier de musique, ou déposez-le sur la
 | Lancer une commande ou écrire à l'assistant | Ctrl+K |
 | Passer au mode tactile à molette, et en revenir | Ctrl+T |
 | Voir l'animation en grand | F |
+| Garder une petite fenêtre sous la main | cliquer sur la pochette en bas à gauche, ou Ctrl+M |
+| Écouter sur une enceinte ou une télévision | « … » en bas à droite, puis « Diffuser sur un appareil » |
 | Répéter un passage | A, puis B |
 | Jouer sur la musique | J |
 | Ranger, étiqueter, noter, ajouter à une playlist | clic droit sur un titre |
@@ -30,6 +32,20 @@ Au premier lancement, choisissez votre dossier de musique, ou déposez-le sur la
 La liste complète est dans Réglages → Raccourcis.
 
 **Mode tactile** : tourner autour de la molette fait défiler le menu, ou règle le volume pendant la lecture. Le centre valide, un appui long ouvre les actions du titre, MENU revient en arrière. Glisser l'écran à gauche ou à droite change de titre.
+
+**Mini lecteur** : précédent, lecture, suivant et volume, dans une petite fenêtre qui reste même si la grande est réduite. L'épingle a trois positions : libre, puis au premier plan et déplaçable, puis au premier plan et bloquée. Un clic sur sa pochette ramène la grande fenêtre.
+
+**Diffuser sur un appareil** : la recherche montre trois listes.
+
+| Liste | Ce qu'on y trouve |
+|---|---|
+| Wi-Fi et réseau local | télévisions, enceintes et amplis compatibles DLNA (UPnP), allumés et sur le même réseau |
+| Bluetooth | enceintes et casques déjà associés, et ceux à proximité en mode association |
+| Sorties de cet ordinateur | haut-parleurs, écran HDMI, carte son |
+
+Pour un appareil Wi-Fi, Windows peut demander d'autoriser 36MusicPC : acceptez pour les réseaux privés. Il garde quelques secondes de musique d'avance : un changement de titre s'entend avec ce retard, et l'image attend le son. Google Cast (Chromecast) et AirPlay ne sont pas pris en charge.
+
+**Couleur des titres** : turquoise pour la haute résolution (24 bits ou plus de 48 kHz), or pour le sans perte, argent pour l'AAC, l'Opus et le Vorbis, couleur habituelle pour le MP3. Un liseré de la même couleur entoure un album, un artiste, un genre ou une année dont tous les titres ont la même qualité. Réglages → Affichage pour s'en passer.
 
 ## Animations
 
@@ -67,11 +83,31 @@ En haut de l'image, quatre coupures au choix : « Libre » (vous coupez vous-mê
 
 **Lieux vivants** : « Sous le ciel » (caméra fixe, des amis regardent passer le jour, la nuit, les oiseaux, les avions et l'orage), « Train » (ville, campagne, montagne, océan), « Plage » (vue du dessus, avec crabes, tortues et dauphins). **Espace** : « Hublot » et « Système solaire ». **Objets** : « Vieux téléviseur » et « Affiches ». Chacun a trois variantes.
 
+**Effets en automatique** : dans « Variantes et couleurs », chaque effet a une case. Cochée, il fait partie de ceux qui se succèdent ; décochée, il ne vient que si vous cliquez sur son nom. Le tirage est au hasard, et une image ne revient jamais avec l'effet de son dernier passage.
+
 **Scènes** : 29 scènes mélangent plusieurs animations. « Selon la musique » choisit d'après le tempo, la tonalité et l'énergie, et change sur un temps fort. La table visuelle règle chaque couche : opacité, mélange, bande du son écoutée. Une scène modifiée est enregistrée à part ; l'originale reste disponible.
 
 **Styles** : années 70, 80 et 2000, moderne, organique, et des mondes en 3D. Le monde vient du son du morceau : le même titre redonne toujours le même.
 
-**Rythme suivi** : dans « Variantes et couleurs » ou au clic droit, choisissez ce qui fait battre les animations : tempo, grosse caisse, caisse claire, batterie, charleston, basse, voix et mélodie, ou drops. « Automatique » prend dans chaque passage ce qui porte le mieux le rythme, et l'affiche. Un voyant bat à côté de chaque choix : prenez celui qui tombe juste à l'oreille. Un drop accélère aussi l'animation un instant.
+**Rythme suivi** : dans « Variantes et couleurs » ou au clic droit, choisissez ce qui fait battre les animations : tempo, grosse caisse, caisse claire, batterie, charleston, basse, mélodie, accents ou drops. « Automatique » prend dans chaque passage ce qui porte le mieux le rythme, et l'affiche. Un voyant bat à côté de chaque choix : prenez celui qui tombe juste à l'oreille. Un drop accélère aussi l'animation un instant.
+
+**Réactions à la musique** (même panneau) : pendant une montée, l'image accélère et se colore ; au drop, elle éclate ; pendant une pause, elle se calme.
+
+- **Tempo net ou flou** : l'application mesure sa confiance dans le tempo, passage par passage. Au-dessus de 55 %, le battement mène. En dessous, ce sont les attaques des instruments, les montées et le volume.
+- **Style** : lu dans le genre du fichier, sinon deviné au son, juste environ deux fois sur trois. Choisissez-le s'il se trompe.
+- **Écarter la voix** : coché d'office. Le chant n'agit pas sur les animations. C'est un filtre, pas une séparation parfaite.
+
+**Texte** : touche T, clic droit → « Texte », ou « Ajouter du texte » dans « Variantes et couleurs ».
+
+| Réglage | Effet |
+|---|---|
+| Mots | séparés par des virgules : Mot1, Mot2, Mot3. Vide : le titre et l'artiste |
+| Ordre | l'un après l'autre, ou au hasard |
+| À chaque image | un mot par photo du diaporama ; un mot seul revient à toutes |
+| Au hasard, pas tout le temps | un mot surgit sur une basse, reste un moment, puis s'en va |
+| Derrière le personnage | le sujet de la photo cache une partie du mot |
+
+Les mots ne bougent que sur les basses. Vingt-huit effets, en six rayons : néons, lumière, en relief, jeu vidéo, BD et rue, matières. « Texte » existe aussi comme animation à part, avec un décor.
 
 **Consommation** : Réglages → Affichage → « Carte graphique au plus », 5 % par défaut, le double pour la 3D et les grands paysages. La qualité et la cadence s'ajustent pour s'en approcher. En plein écran sur un très grand écran, afficher l'image dépasse déjà ce chiffre. Quand la musique s'arrête ou que la fenêtre est cachée, les animations se figent et ne consomment plus rien. F3 montre la consommation en direct.
 

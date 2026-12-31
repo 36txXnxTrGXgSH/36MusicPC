@@ -12,17 +12,19 @@ Trois sources d'images dans un shader :
 
 ## Rythme et événements
 
-- Le pulse suit des frappes entendues, pas la grille du tempo. Source au choix (`Pulse`) : automatique, tempo, grosse caisse, caisse claire, batterie, charleston, basse, voix et mélodie, drops. « Automatique » choisit pour chaque passage la source la plus nette et la plus régulière, et suit les drops quand le morceau en est plein.
+- Le pulse suit des frappes entendues, pas la grille du tempo. Source au choix (`Pulse`) : automatique, tempo, grosse caisse, caisse claire, batterie, charleston, basse, mélodie, accents, drops. « Automatique » choisit pour chaque passage la source la plus nette et la plus régulière, et suit les drops quand le morceau en est plein.
 - Un effet peut attendre un événement (`src/visuals/cue.rs`) : la prochaine frappe marquante est connue d'avance, `u.eye` en donne le numéro, le temps écoulé et le temps restant. `gap()` fixe l'écart permis entre deux événements d'un effet.
-- Un drop accélère le mouvement un instant.
+- Un drop accélère le mouvement un instant. Le reste des réactions (montées, pauses, style, confiance du tempo) est dans `rythme.md`.
+- Un mot peut être imprimé dans la photo, derrière son sujet : `texte.md`.
 - Les effets tirés des jeux montrent les vraies notes du morceau, calculées par `m36-jeux`.
 
 ## Effets à mise en scène
 
 | Effet | Ce qui se passe |
 |---|---|
-| Éventail de cartes | à chaque événement, la vue passe à une autre carte, qui sort de la main et grossit un peu |
-| Table de jeu | une carte s'approche, se pose au milieu du tapis, la vue plonge dessus, elle brûle, puis retour à la main et pioche |
+| Éventail de cartes | à chaque événement, la vue passe à une autre carte, qui sort de la main ; les cartes ne tremblent ni ne battent, seul le halo autour de la carte choisie suit la musique |
+| Table de jeu | une carte s'approche, se pose au milieu du tapis et y reste environ cinq secondes. À la pose, un effet tiré au hasard parmi treize : brûlée, cœurs, poison, électrique, notes de musique, bulles d'alcool, lumière divine, enfer, ténèbres, plante, glace, pixels, galaxie (`poses.wgsl`). Aucune carte ne tremble ni ne bat |
+| Cercle d'incantation | dans une salle sombre, un cercle se trace au sol, un second au-dessus, puis rideaux de lumière, étincelles et éclairs ; un éclat, une silhouette, et l'image est là, un cercle debout derrière son sujet. Dessin et runes originaux |
 | Choc d'animé | arrêt à l'encre en deux tons, lignes de vitesse derrière le sujet, onde, fissures |
 | Grain de BD | aplats, trame de points qui gonfle à la frappe, trait d'encre |
 | Page de BD | les cases s'ouvrent une à une, la page tourne, la pleine page arrive en couleur |
@@ -43,6 +45,13 @@ Trois sources d'images dans un shader :
 | Mur d'affiches | les photos sont collées, se décollent et se recouvrent |
 | Marée | la photo est posée sur le sable, une vague la recouvre et laisse la suivante |
 | Jeu : Pistes, Cibles, Glisse, Tambour | la scène du jeu dans un paysage qui change en avançant ; l'image du moment devant ou au centre, celles du dossier sur les côtés |
+
+## Tirage des effets
+
+- En automatique, l'effet est tiré au hasard parmi les cases cochées qui conviennent à l'image, en préférant ceux qui n'ont pas servi depuis longtemps (`deal.rs`).
+- Une image ne revient jamais avec l'effet de ses derniers passages. Les quatre derniers sont gardés entre deux lancements dans `diaporama.bin` : des empreintes seulement, ni nom ni chemin.
+- Le diaporama reprend après la dernière image vue.
+- Musique en pause : ni l'image, ni l'effet, ni le compte à rebours n'avancent. Le temps des animations est celui de la musique.
 
 Règles :
 

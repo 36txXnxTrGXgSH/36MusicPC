@@ -11,6 +11,8 @@ pub struct Tap {
     data: Box<[AtomicF32]>,
     pos: AtomicUsize,
     pub rate: AtomicU32,
+    /// Retard de l'appareil qui diffuse, en secondes : l'image l'attend.
+    pub late: AtomicF32,
 }
 
 impl Default for Tap {
@@ -19,6 +21,7 @@ impl Default for Tap {
             data: (0..SIZE).map(|_| AtomicF32::default()).collect(),
             pos: AtomicUsize::new(0),
             rate: AtomicU32::new(48_000),
+            late: AtomicF32::default(),
         }
     }
 }

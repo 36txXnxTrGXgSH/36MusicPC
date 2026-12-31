@@ -3,7 +3,8 @@
 use crate::app::App;
 use m36_core::config::VisualLook;
 use m36_core::library::organize::sanitize;
-use m36_visuals::engine::rules::Director;
+use m36_visuals::deal::Among;
+use m36_visuals::engine::rules::{Director, Rota};
 use m36_visuals::engine::scene::{self, Layer, Mirror, Scene};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,6 +24,8 @@ pub struct Stages {
     director: Director,
     /// Scène choisie par la musique.
     chosen: Option<String>,
+    /// Variante du moment, pour l'animation dont elles alternent.
+    rota: Rota,
     dirty: Option<(String, Instant)>,
     pub errors: Vec<String>,
 }
@@ -46,6 +49,7 @@ impl Stages {
             single: Arc::default(),
             director: Director::default(),
             chosen: None,
+            rota: Rota::default(),
             dirty: None,
             errors,
         }
@@ -135,9 +139,9 @@ impl Stages {
 }
 
 /// Un visualiseur seul, avec ses réglages.
-fn single_layer(id: &str, look: &VisualLook) -> Layer {
+fn single_layer(id: &str, look: &VisualLook, variant: usize) -> Layer {
     Layer {
-        variant: look.variant,
+        variant,
         mirror: Mirror::ALL.get(look.mirror).map_or(Mirror::None, |m| m.0),
         invert: look.invert,
         ..Layer::new(id)
@@ -158,12 +162,14 @@ impl App {
 
     /// Choix automatique : à appeler une fois par image quand la vue est affichée.
     pub fn direct(&mut self) {
-        if !self.config.ui.scene_auto {
+        self.alternate();
+        if !self.config.ui.scene_auto || (self.held() && self.vue.stages.chosen.is_some()) {
             return;
         }
+        let dt = self.dt * self.flow();
         let v = &mut self.vue;
         let s = &mut v.stages;
-        let name = s.director.choose(&s.all, &v.sound.frame, v.map.as_deref(), &v.moment, self.dt);
+        let name = s.director.choose(&s.all, &v.sound.frame, v.map.as_deref(), &v.moment, dt);
         if name != s.chosen.as_deref() {
             s.chosen = name.map(String::from);
         }
@@ -177,13 +183,49 @@ impl App {
             return s;
         }
         let id = forced.unwrap_or(&self.config.ui.visual).to_string();
-        let layer = single_layer(&id, &self.look(&id));
+        let look = self.look(&id);
+        let layer = single_layer(&id, &look, self.variant_now(&id));
+        // En automatique, une autre variante est une autre scène : elle arrive en fondu.
+        let turn = if look.auto { format!(" {}", layer.variant) } else { String::new() };
         let single = &mut self.vue.stages.single;
-        if single.layers.first() != Some(&layer) {
-            // Deux tirets : aucun fichier de scène ne peut porter ce nom par accident.
-            *single = Arc::new(Scene { name: format!("--{id}"), layers: vec![layer], ..Default::default() });
+        // Deux tirets : aucun fichier de scène ne peut porter ce nom par accident.
+        let name = format!("--{id}{turn}");
+        if single.layers.first() != Some(&layer) || single.name != name {
+            *single = Arc::new(Scene { name, layers: vec![layer], ..Default::default() });
         }
         single.clone()
+    }
+
+    /// En automatique, la variante change avec les passages du morceau.
+    fn alternate(&mut self) {
+        let id = self.config.ui.visual.clone();
+        if self.scene_name().is_some() || !self.look(&id).auto {
+            return;
+        }
+        let (among, beat) = (self.among(&id), (self.dt * self.flow(), self.held()));
+        let v = &mut self.vue;
+        v.stages.rota.step(&id, among, &v.sound.frame, v.map.as_deref(), &v.moment, beat);
+    }
+
+    /// Variante à l'écran : celle de l'auditeur, ou celle du moment.
+    pub fn variant_now(&self, id: &str) -> usize {
+        let look = self.look(id);
+        let turn = self.vue.stages.rota.of(id).filter(|_| look.auto);
+        turn.unwrap_or(look.variant)
+    }
+
+    /// Vrai si l'animation choisit seule ses effets : la première variante est alors ce choix.
+    pub fn varies(&self, id: &str) -> bool {
+        self.engine.find(id).is_some_and(|i| self.engine.visuals[i].varies())
+    }
+
+    /// Effets cochés d'office, puis ceux que l'auditeur a cochés, pour le choix automatique.
+    pub fn usual(&self, id: &str) -> Among {
+        self.engine.find(id).map_or(0, |i| self.engine.visuals[i].usual())
+    }
+
+    pub fn among(&self, id: &str) -> Among {
+        crate::words::ticks(&self.look(id), self.usual(id))
     }
 
     pub fn choose_scene(&mut self, name: Option<String>) {
@@ -247,7 +289,7 @@ impl App {
         if self.scene().is_some() {
             self.edit_scene(|s| s.layers[0].variant = i);
         } else {
-            self.change_look(|l| l.variant = i);
+            self.change_look(|l| (l.variant, l.auto) = (i, false));
         }
     }
 

@@ -3,8 +3,10 @@
 use crate::app::App;
 use crate::help;
 use crate::model::View;
-use crate::theme::Theme;
+use crate::rank::Rank;
+use crate::theme::{Theme, contrast};
 use crate::widgets::{self, dim, section};
+use crate::words::{Effects, LAST, shelves};
 use egui::{Color32, ComboBox, Rect, ScrollArea, Sense, Slider, Stroke, StrokeKind, Ui, vec2};
 use m36_core::audio::scratch::Style;
 use m36_core::config::{Mode, VisualColors, VisualLook};
@@ -87,9 +89,33 @@ impl App {
                 [p.accent, p.secondary, p.background] = l.custom.map(rgb);
             }
         }
-        let look =
-            Look { variant: l.variant, intensity: l.intensity, from_image: l.colors == VisualColors::Image };
+        // La qualité du titre se lit aussi sur la pochette, si le fond choisi le permet.
+        let ink = self.ranks.or(self.state.track.as_ref().map(|t| Rank::of(t)), p.text);
+        if contrast(ink, p.background) >= 4.5 {
+            p.title = ink;
+        }
+        let look = Look {
+            variant: l.variant,
+            intensity: l.intensity,
+            from_image: l.colors == VisualColors::Image,
+            among: self.among(id),
+        };
         (look, p, l.speed)
+    }
+
+    /// Mots posés sur les animations : leur effet et leurs couleurs sont ceux de l'animation « Texte ».
+    pub fn text_settings(&self, cover: Option<Color32>) -> m36_visuals::text::Settings {
+        let (look, palette, speed) = self.resolve_look("texte", cover);
+        // Sans choix de couleurs, celles de l'animation dessous.
+        let own = self.look("texte").colors != VisualColors::Theme;
+        m36_visuals::text::Settings {
+            text: self.config.ui.text.clone(),
+            style: look.variant,
+            force: look.intensity,
+            speed,
+            among: look.among,
+            colors: own.then_some([palette.accent, palette.secondary]),
+        }
     }
 
     pub fn show_looks(&mut self, ctx: &egui::Context) {
@@ -124,43 +150,34 @@ impl App {
         let mut l = before.clone();
         if id == "diaporama" {
             section(ui, t, "Effet");
-            ui.selectable_value(&mut l.variant, 0, "Automatique : un autre à chaque image");
-            ui.add_space(4.0);
-            // Un rayon à la fois : la liste entière dépasserait de l'écran.
-            let key = egui::Id::unique("rayon des effets");
-            let own = SHELVES.iter().position(|s| s.1.contains(&l.variant)).unwrap_or(0);
-            // L'effet a changé ailleurs, au clavier par exemple : son rayon s'ouvre.
-            let kept: Option<(usize, usize)> = ui.data(|d| d.get_temp(key));
-            let mut shelf = kept.filter(|k| k.0 == l.variant).map_or(own, |k| k.1);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                for (i, (name, _)) in SHELVES.iter().enumerate() {
-                    let on = shelf == i;
-                    let text = egui::RichText::new(*name).color(if on { t.primary } else { t.text_dim });
-                    if ui.add(egui::Button::new(text).frame(false)).clicked() {
-                        shelf = i;
-                    }
-                }
-                // Le dernier nom reste à gauche de la barre de défilement.
-                ui.allocate_space(vec2(0.0, 1.0));
+                ui.selectable_value(&mut l.variant, 0, "Automatique : un autre à chaque image");
+                help::info(ui, t, "Automatique", help::TICKS);
             });
-            ui.vertical(|ui| {
-                // Trois lignes pour tous les rayons : le reste du menu ne bouge pas.
-                ui.set_min_height(3.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y));
-                ui.horizontal_wrapped(|ui| {
-                    for i in SHELVES[shelf.min(SHELVES.len() - 1)].1 {
-                        ui.selectable_value(&mut l.variant, *i, STYLES[*i]);
-                    }
-                });
-            });
-            ui.data_mut(|d| d.insert_temp(key, (l.variant, shelf)));
+            ui.add_space(4.0);
+            let effects = Effects { names: &STYLES, usual: self.usual(id) };
+            if !shelves(ui, t, "rayon des effets", &SHELVES, &effects, &mut l, 3.0) {
+                self.hint(LAST);
+            }
+        } else if id == "texte" {
+            self.words_section(ui, t, id, Some(&mut l));
         } else if !variants.is_empty() {
             section(ui, t, "Variante");
-            ui.horizontal_wrapped(|ui| {
-                for (i, v) in variants.iter().enumerate() {
-                    ui.selectable_value(&mut l.variant, i, *v);
+            let own = self.varies(id);
+            ui.horizontal(|ui| {
+                if own {
+                    // La première variante est déjà ce choix : « Voyage » passe d'un décor à l'autre.
+                    ui.selectable_value(&mut l.variant, 0, format!("Automatique : {}", variants[0]));
+                } else if ui.selectable_label(l.auto, "Automatique : une autre à chaque passage").clicked() {
+                    l.auto = true;
                 }
+                help::info(ui, t, "Automatique", help::TICKS);
             });
+            ui.add_space(4.0);
+            let effects = Effects { names: variants, usual: self.usual(id) };
+            if !effects.plain(ui, t, own, &mut l) {
+                self.hint(LAST);
+            }
         }
         section(ui, t, "Couleurs");
         ui.horizontal_wrapped(|ui| {
@@ -217,6 +234,9 @@ impl App {
                     }
                 });
             });
+        }
+        if id != "texte" {
+            self.words_section(ui, t, id, None);
         }
         self.pulse_section(ui, t);
         if id == "diaporama" {

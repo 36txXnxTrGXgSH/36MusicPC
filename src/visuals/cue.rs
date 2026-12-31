@@ -25,6 +25,11 @@ pub struct Cue {
 }
 
 impl Cue {
+    /// Les tirages des shaders partent du numéro de l'événement : `turn` les change à chaque lancement.
+    pub fn from(turn: usize) -> Self {
+        Self { turn: turn as u32, ..Default::default() }
+    }
+
     /// Une nouvelle image arrive : c'est un événement.
     pub fn fresh(&mut self) {
         self.turn = self.turn.wrapping_add(1);
@@ -200,7 +205,7 @@ mod tests {
     use m36_analyse::hits::{KICK, SNARE};
 
     fn look() -> crate::Look {
-        crate::Look { variant: 0, intensity: 1.0, from_image: false }
+        crate::Look { variant: 0, intensity: 1.0, from_image: false, ..Default::default() }
     }
 
     /// Joue vingt secondes à soixante images par seconde ; rend l'instant de chaque événement.

@@ -69,7 +69,7 @@ impl Visualizer for CoverCard {
         let x = rect.center().x;
         let w = rect.width() * 0.9;
         let y = cover.bottom() + text * 0.9;
-        centered(ui, pos2(x, y), w, f.title, text * 1.15, p.text);
+        centered(ui, pos2(x, y), w, f.title, text * 1.15, p.title);
         centered(ui, pos2(x, y + text * 1.6), w, f.artist, text * 0.92, p.accent);
         let album = match f.year {
             Some(y) if !f.album.is_empty() => format!("{} · {y}", f.album),

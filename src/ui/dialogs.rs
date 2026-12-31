@@ -130,6 +130,8 @@ pub enum Dialog {
         name: String,
         text: String,
     },
+    /// Enceinte Bluetooth, télévision ou enceinte du réseau.
+    Cast,
     /// Proposé une fois, au premier lancement.
     DefaultApp,
 }
@@ -220,6 +222,7 @@ impl Dialog {
                 many => format!("Informations de {}", count_tracks(many.len())),
             },
             Self::Organize(_) => "Renommer ou ranger les fichiers".into(),
+            Self::Cast => "Diffuser sur un appareil".into(),
             Self::Biography { name, .. } => format!("Notes sur {name}"),
             Self::DefaultApp => "Ouvrir vos musiques avec 36MusicPC ?".into(),
         }
@@ -227,12 +230,16 @@ impl Dialog {
 
     /// Fenêtre libre, qui laisse voir et utiliser le reste.
     fn floating(&self) -> bool {
-        matches!(self, Self::Equalizer | Self::Tempo | Self::Loop(_) | Self::Theme { .. })
+        matches!(self, Self::Equalizer | Self::Tempo | Self::Loop(_) | Self::Theme { .. } | Self::Cast)
     }
 }
 
 impl App {
     pub fn show_dialog(&mut self, ctx: &egui::Context) {
+        // La recherche d'appareils s'arrête avec sa fenêtre.
+        if !matches!(self.dialog, Some(Dialog::Cast)) && self.player.cast.searching() {
+            self.player.cast.stop_search();
+        }
         let Some(mut d) = self.dialog.take() else { return };
         let t = self.theme.clone();
         let mut open = true;
@@ -242,14 +249,21 @@ impl App {
         let palette = matches!(d, Dialog::Palette { .. });
         if d.floating() {
             let wide = matches!(d, Dialog::Loop(_));
+            let width = if wide {
+                580.0
+            } else if matches!(d, Dialog::Cast) {
+                500.0
+            } else {
+                420.0
+            };
             egui::Window::new(d.title())
-                .id(egui::Id::unique(("fenetre", wide)))
+                .id(egui::Id::unique(("fenetre", width as u32)))
                 .vscroll(room < 640.0)
                 .max_height(room - 90.0)
                 .open(&mut open)
                 .resizable(false)
                 .collapsible(false)
-                .default_pos(ctx.content_rect().right_top() + vec2(-if wide { 580.0 } else { 420.0 }, 70.0))
+                .default_pos(ctx.content_rect().right_top() + vec2(-width, 70.0))
                 .show(ctx, |ui| keep = self.dialog_body(ui, &t, &mut d));
         } else {
             let modal = egui::Modal::new(egui::Id::unique("dialogue"))
@@ -289,6 +303,10 @@ impl App {
     /// Rend faux quand la fenêtre a terminé son travail.
     fn dialog_body(&mut self, ui: &mut Ui, t: &Theme, d: &mut Dialog) -> bool {
         match d {
+            Dialog::Cast => {
+                self.cast_dialog(ui, t);
+                true
+            }
             Dialog::Palette { query, index } => self.palette_body(ui, t, query, index),
             Dialog::NewPlaylist { name, tracks } => {
                 if !tracks.is_empty() {
@@ -773,6 +791,7 @@ impl App {
         if *theme != old {
             self.theme = theme.clone();
             self.theme.apply(ui.ctx());
+            self.sync_ranks();
         }
         ui.add_space(8.0);
         let mut keep = true;
@@ -787,6 +806,7 @@ impl App {
             }
             if ui.button("Annuler").clicked() {
                 self.theme = before.clone();
+                self.sync_ranks();
                 keep = false;
             }
             if ui.button("Exporter…").clicked() {

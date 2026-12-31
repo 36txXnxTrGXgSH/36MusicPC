@@ -81,7 +81,7 @@ pub fn builtin() -> Vec<Theme> {
     BUILTIN.iter().filter_map(|t| serde_json::from_str(t).ok()).collect()
 }
 
-fn luminance(c: Color32) -> f32 {
+pub fn luminance(c: Color32) -> f32 {
     let f = |v: u8| {
         let v = f32::from(v) / 255.0;
         if v <= 0.039_28 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
@@ -126,6 +126,7 @@ impl Theme {
             background: self.background,
             surface: self.surface,
             text: self.text,
+            title: self.text,
             text_dim: self.text_dim,
             accent: self.primary,
             secondary: self.secondary,

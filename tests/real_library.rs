@@ -78,7 +78,7 @@ fn maps_of_real_tracks() {
     let mut moods = [0usize; 4];
     for p in all.iter().step_by((all.len() / 40).max(1)) {
         let at = Instant::now();
-        let Ok(Some(m)) = carte::build(p, &|| true) else { continue };
+        let Ok(Some(m)) = carte::build(p, "", &|| true) else { continue };
         let ms = at.elapsed().as_secs_f64() * 1000.0;
         (worst, total, done) = (worst.max(ms), total + ms, done + 1);
         secs += f64::from(m.duration_ms) / 1000.0;
@@ -142,7 +142,7 @@ fn games_on_real_tracks() {
     let mut sums = [[0.0f64; NAMES.len()]; 4];
     let (mut done, mut poor) = (0, 0);
     for p in all.iter().step_by((all.len() / 24).max(1)) {
-        let Ok(Some(m)) = carte::build(p, &|| true) else { continue };
+        let Ok(Some(m)) = carte::build(p, "", &|| true) else { continue };
         let secs = f64::from(m.duration_ms) / 1000.0;
         done += 1;
         for level in Level::ALL {

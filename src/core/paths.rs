@@ -84,6 +84,10 @@ impl AppPaths {
     pub fn inbox(&self) -> PathBuf {
         self.root.join("ouvrir")
     }
+    /// Effets déjà vus avec chaque image du diaporama.
+    pub fn slideshow(&self) -> PathBuf {
+        self.root.join("diaporama.bin")
+    }
     pub fn log(&self) -> PathBuf {
         self.root.join("journal.log")
     }

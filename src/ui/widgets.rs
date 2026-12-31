@@ -225,6 +225,51 @@ pub fn primary(ui: &mut Ui, t: &Theme, text: &str) -> Response {
     ui.add(egui::Button::new(text).fill(t.primary).stroke(Stroke::NONE))
 }
 
+/// Ce qui vient d'être cliqué sur un effet : son nom, ou sa case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Picked {
+    Name,
+    Tick,
+}
+
+/// Un effet et sa case. Le nom le garde seul à l'écran ; la case dit si le choix automatique peut le
+/// prendre. `live` : ce choix est en cours, les cases comptent.
+pub fn effect(ui: &mut Ui, t: &Theme, name: &str, chosen: bool, ticked: bool, live: bool) -> Option<Picked> {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let g = ui.painter().layout_no_wrap(name.into(), font, t.text);
+    let height = ui.spacing().interact_size.y;
+    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + height + 10.0, height), Sense::click());
+    let side = Rect::from_min_size(rect.min, Vec2::splat(height));
+    let tick = ui.interact(side, r.id.with("case"), Sense::click());
+    let p = ui.painter();
+    if chosen {
+        p.rect_filled(rect, 5.0, t.primary.gamma_multiply(0.45));
+    } else if r.hovered() {
+        p.rect_filled(rect, 5.0, t.text.gamma_multiply(0.09));
+    }
+    let on = if live { t.accent } else { t.text_dim };
+    let square = Rect::from_center_size(side.center(), Vec2::splat(13.0));
+    if ticked {
+        p.rect_filled(square, 3.0, on.gamma_multiply(if live { 1.0 } else { 0.55 }));
+        let ink = if live { t.on(t.accent) } else { t.background };
+        p.text(square.center(), Align2::CENTER_CENTER, crate::fonts::icon::CHECK, icons(9.5), ink);
+    }
+    let edge = if tick.hovered() || tick.has_focus() { t.text } else { on.gamma_multiply(0.75) };
+    p.rect_stroke(square, 3.0, Stroke::new(1.2, edge), StrokeKind::Inside);
+    if r.has_focus() {
+        p.rect_stroke(rect, 5.0, Stroke::new(1.5, t.accent), StrokeKind::Inside);
+    }
+    let ink = if chosen || (live && ticked) { t.text } else { mix(t.text_dim, t.text, 0.45) };
+    p.galley(pos2(side.right() + 2.0, rect.center().y - g.size().y / 2.0), g, ink);
+    r.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, chosen, name));
+    tick.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, ticked, format!("{name} en automatique")));
+    let help = if ticked { "Affiché en automatique" } else { "Jamais affiché en automatique" };
+    if tick.on_hover_text(help).clicked() {
+        return Some(Picked::Tick);
+    }
+    r.clicked().then_some(Picked::Name)
+}
+
 /// Cinq étoiles cliquables ; cliquer sur la note actuelle l'efface.
 pub fn stars(ui: &mut Ui, t: &Theme, rating: u8, size: f32) -> Option<u8> {
     let (rect, r) = ui.allocate_exact_size(vec2(size * 5.6, size * 1.2), Sense::click());

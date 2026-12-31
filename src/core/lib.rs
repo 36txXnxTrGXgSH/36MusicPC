@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod avatar;
+pub mod cast;
 pub mod config;
 pub mod error;
 pub mod inbox;

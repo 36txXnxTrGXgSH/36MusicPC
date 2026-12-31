@@ -7,6 +7,7 @@ use crate::audio::dsp;
 use crate::audio::engine::{self, Capture, EngineHandle, Event, Media, PlayItem};
 use crate::audio::output::OutputConfig;
 use crate::audio::stream::Tempo;
+use crate::cast::Caster;
 use crate::config::{AudioConfig, Normalize};
 use crate::library::{Library, Track};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
@@ -41,6 +42,8 @@ struct Inner {
 }
 
 pub struct Player {
+    /// Diffusion sur un appareil proche. Fermée avant le moteur.
+    pub cast: Caster,
     engine: EngineHandle,
     library: Arc<Library>,
     inner: Mutex<Inner>,
@@ -68,7 +71,9 @@ impl Player {
         let mut queue = Queue::default();
         queue.repeat = config.repeat;
         queue.set_shuffle(config.shuffle);
+        let (master, tap) = (engine.master.clone(), engine.tap.clone());
         let player = Arc::new(Self {
+            cast: Caster::new(master, tap, engine.sender(), config.output.clone()),
             engine,
             library,
             inner: Mutex::new(Inner {
@@ -155,7 +160,12 @@ impl Player {
             }
             Event::Failed { message, .. } => self.notify(Notice::Error(message)),
             Event::Output { description, .. } => i.output = description,
-            Event::OutputFailed(m) => self.notify(Notice::Error(m)),
+            Event::OutputFailed(m) => match self.cast.lost() {
+                Some(name) => {
+                    self.notify(Notice::Info(format!("{name} ne répond plus : retour sur l'ordinateur")));
+                }
+                None => self.notify(Notice::Error(m)),
+            },
             Event::Recorded(path) => {
                 self.notify(Notice::Info(format!("Mix enregistré : {}", path.display())));
             }
@@ -279,7 +289,7 @@ impl Player {
     }
 
     pub fn set_output(&self, config: OutputConfig) {
-        self.engine.send(engine::Command::SetOutput(config));
+        self.cast.set_home(config);
     }
 
     pub fn set_normalize(&self, mode: Normalize) {
@@ -342,6 +352,7 @@ impl PlaybackController for Player {
     fn execute(&self, command: Command) {
         use engine::Command as E;
         let master = &self.engine.master;
+        let far = self.cast.volume();
         let mut i = self.inner.lock();
         match command {
             Command::Play => self.engine.send(E::Play(0)),
@@ -375,6 +386,13 @@ impl PlaybackController for Player {
                 let to = (s.position + d).clamp(0.0, s.duration.unwrap_or(f64::MAX));
                 self.engine.send(E::Seek { deck: 0, secs: to });
             }
+            // Pendant une diffusion, le curseur est celui de l'appareil.
+            Command::SetVolume(v) if far.is_some() => self.cast.set_volume(Some(v), Some(false)),
+            Command::ChangeVolume(d) if let Some((v, mute)) = far => {
+                self.cast.set_volume(Some(v + d), Some(mute && d <= 0.0));
+            }
+            Command::SetMute(on) if far.is_some() => self.cast.set_volume(None, Some(on)),
+            Command::ToggleMute if let Some((_, mute)) = far => self.cast.set_volume(None, Some(!mute)),
             Command::SetVolume(v) => {
                 master.volume.set(v.clamp(0.0, 1.0));
                 master.mute.store(false, Ordering::Relaxed);
@@ -474,6 +492,7 @@ impl PlaybackController for Player {
 
     fn state(&self) -> PlayerState {
         let s = self.engine.status(0);
+        let far = self.cast.volume();
         let i = self.inner.lock();
         let snapshot = self.library.snapshot();
         let track = match i.stream {
@@ -487,12 +506,13 @@ impl PlaybackController for Player {
         PlayerState {
             playing: s.playing,
             stream: i.stream.clone(),
-            position: if fresh { s.position } else { 0.0 },
+            // Ce que l'on entend, si l'appareil a du retard.
+            position: if fresh { (s.position - self.cast.late() * i.tempo.speed).max(0.0) } else { 0.0 },
             duration: s.duration.filter(|_| fresh).unwrap_or(known),
             info: s.info,
             track,
-            volume: self.engine.master.volume.get(),
-            mute: self.engine.master.mute.load(Ordering::Relaxed),
+            volume: far.map_or_else(|| self.engine.master.volume.get(), |f| f.0),
+            mute: far.map_or_else(|| self.engine.master.mute.load(Ordering::Relaxed), |f| f.1),
             shuffle: i.queue.is_shuffled(),
             repeat: i.queue.repeat,
             tempo: i.tempo,

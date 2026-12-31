@@ -5,7 +5,7 @@ use crate::app::App;
 use crate::model::{GroupKind, View};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, pos2, vec2};
 use m36_core::audio::scratch::Style;
-use m36_core::config::Mode;
+use m36_core::config::{Mode, Pin};
 use m36_core::playback::queue::Repeat;
 use m36_core::playback::{Command, PlaybackController};
 use std::collections::VecDeque;
@@ -49,7 +49,7 @@ pub struct Gestures {
 
 const HUB: Pos2 = pos2(1036.0, 409.0);
 /// Centre du disque quand le vinyle occupe la vue.
-const RECORD: Pos2 = pos2(719.0, 344.0);
+const RECORD: Pos2 = pos2(719.0, 359.0);
 
 fn button(p: Pos2, pressed: bool, modifiers: Modifiers) -> Event {
     Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers }
@@ -216,13 +216,31 @@ impl Gestures {
             title(a) == "Ligne claire"
         });
         add("Espace : pause", key(Key::Space, none), |a| !a.state.playing);
-        add("bouton lecture", click(677.0, 762.0), |a| a.state.playing);
-        add("bouton suivant", click(725.0, 762.0), |a| title(a) == "Horizon");
-        add("bouton aléatoire", click(591.0, 762.0), |a| a.state.shuffle);
-        add("bouton aléatoire, retour", click(591.0, 762.0), |a| !a.state.shuffle);
-        add("bouton répétition", click(764.0, 762.0), |a| a.state.repeat != Repeat::Off);
-        add("barre de position", click(680.0, 802.0), |a| a.state.position > 10.0);
-        add("favori", click(349.0, 773.0), |a| a.state.track.as_ref().is_some_and(|t| t.favorite));
+        add("bouton lecture", click(407.0, 792.0), |a| a.state.playing);
+        add("bouton suivant", click(444.0, 792.0), |a| title(a) == "Horizon");
+        add("bouton aléatoire", click(338.0, 792.0), |a| a.state.shuffle);
+        add("bouton aléatoire, retour", click(338.0, 792.0), |a| !a.state.shuffle);
+        add("bouton répétition", click(476.0, 792.0), |a| a.state.repeat != Repeat::Off);
+        add("barre de position", click(800.0, 792.0), |a| a.state.position > 10.0);
+        add("favori", click(309.0, 792.0), |a| a.state.track.as_ref().is_some_and(|t| t.favorite));
+        add("bouton « … » : le menu s'ouvre", click(1328.0, 792.0), |a| a.ctx.any_popup_open());
+        add(
+            "« … » : Diffuser",
+            [click(1328.0, 792.0), click(1328.0, 792.0), click(1220.0, 655.0)].concat(),
+            |a| matches!(a.dialog, Some(crate::dialogs::Dialog::Cast)) && a.player.cast.searching(),
+        );
+        add("diffuser : fermer arrête la recherche", key(Key::Escape, none), |a| {
+            a.dialog.is_none() && !a.player.cast.searching()
+        });
+        add("pochette : mini lecteur", click(28.0, 792.0), |a| a.mini.open);
+        add("mini : pause", click(119.0, 30.0), |a| !a.state.playing);
+        add("mini : lecture", click(119.0, 30.0), |a| a.state.playing);
+        add("mini : épingler, premier plan", click(263.0, 30.0), |a| a.mini.pin() == Pin::Top);
+        add("mini : épingler encore, place bloquée", click(263.0, 30.0), |a| a.mini.pin() == Pin::Locked);
+        add("mini : libérer", click(263.0, 30.0), |a| a.mini.pin() == Pin::Free);
+        add("mini : volume", click(241.0, 30.0), |a| a.state.volume > 0.7);
+        add("mini : volume, retour", click(226.0, 30.0), |a| (a.state.volume - 0.5).abs() < 0.04);
+        add("mini : fermer", click(296.0, 30.0), |a| !a.mini.open);
         add("barre latérale : Favoris", click(60.0, 262.0), |a| {
             a.view == View::Favorites && a.list.rows.len() == 1
         });
@@ -264,12 +282,24 @@ impl Gestures {
             a.vue.control && a.vue.map.as_ref().is_some_and(|m| m.duration_ms > 1000)
         });
         add("F3 : fin du contrôle", key(Key::F3, none), |a| !a.vue.control);
-        add("bouton Variantes et couleurs", click(359.0, 711.0), |a| a.looks_open);
+        add("bouton Variantes et couleurs", click(359.0, 741.0), |a| a.looks_open);
         add("choisir un effet dans un rayon", [click(1084.0, 184.0), click(779.0, 217.0)].concat(), |a| {
             a.look("diaporama").variant == 13
         });
-        add("choisir des couleurs", click(826.0, 394.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
+        add("décocher un effet : il quitte l'automatique, l'effet choisi reste", click(942.0, 216.0), |a| {
+            let l = a.look("diaporama");
+            l.flipped.len() == 1 && l.variant == 13
+        });
+        add("le cocher de nouveau", click(942.0, 216.0), |a| a.look("diaporama").flipped.is_empty());
+        add("choisir des couleurs", click(826.0, 427.0), |a| a.look("diaporama").custom[0] == [255, 190, 40]);
+        add("ajouter du texte", click(728.0, 612.0), |a| a.config.ui.text.on);
+        add("écrire deux mots", [click(800.0, 650.0), text("Minuit, taT")].concat(), |a| {
+            m36_visuals::text::parse(&a.config.ui.text.words) == ["Minuit", "taT"]
+        });
+        // Une lettre tapée dans un champ n'est pas un raccourci.
+        add("T dans le champ : rien ne change", key(Key::T, none), |a| a.config.ui.text.on && a.looks_open);
         add("fermer l'apparence", click(1328.0, 45.0), |a| !a.looks_open);
+        add("T : texte retiré", key(Key::T, none), |a| !a.config.ui.text.on);
         add("clic droit sur l'image", right_click(560.0, 200.0), |a| a.ctx.any_popup_open());
         add("menu : Scène", hover(620.0, 243.0), |a| a.ctx.any_popup_open());
         add("menu : fermer", key(Key::Escape, none), |a| !a.ctx.any_popup_open());
@@ -287,10 +317,10 @@ impl Gestures {
         add("2 sur un clavier français : couche cachée", physical(Key::Slash, Key::Num2), |a| {
             a.scene().is_some_and(|s| s.layers[1].mute)
         });
-        add("table : solo de la couche 1", click(544.0, 419.0), |a| {
+        add("table : solo de la couche 1", click(544.0, 449.0), |a| {
             a.scene().is_some_and(|s| s.layers[0].solo)
         });
-        add("table : opacité", drag((0..=10).map(|i| pos2(630.0 - i as f32 * 6.0, 558.0))), |a| {
+        add("table : opacité", drag((0..=10).map(|i| pos2(630.0 - i as f32 * 6.0, 588.0))), |a| {
             a.scene().is_some_and(|s| (0.2..0.8).contains(&s.layers[0].opacity))
         });
         add("I : titre sur l'image", key(Key::I, none), |a| a.config.ui.view_info);
@@ -323,7 +353,7 @@ impl Gestures {
                 a.player.execute(Command::SetLoop(Some((d * 0.5, d * 0.9))));
                 Vec::new()
             },
-            drag((0..=10).map(|i| pos2(681.0 - i as f32 * 15.0, 806.0))),
+            drag((0..=10).map(|i| pos2(827.0 - i as f32 * 16.0, 797.0))),
             |a| {
                 a.state
                     .loop_range
@@ -615,7 +645,16 @@ impl Gestures {
     }
 
     pub fn step(&mut self, app: &mut App, ctx: &egui::Context, raw: &mut RawInput) {
-        ctx.request_repaint();
+        // Les gestes « mini : » vont à la petite fenêtre, les autres à la grande.
+        let small = self.current.is_some_and(|c| c.0.starts_with("mini :")) && !self.frames.is_empty();
+        let wanted = if small { crate::mini::id() } else { egui::ViewportId::ROOT };
+        ctx.request_repaint_of(wanted);
+        if raw.viewport_id != wanted {
+            // Une seule horloge pour les deux fenêtres : egui refuse un temps qui recule.
+            raw.time = Some(self.clock);
+            raw.events.clear();
+            return;
+        }
         // Horloge simulée : un double-clic ne dépend pas de la charge de la carte graphique.
         self.clock += if self.idle > 0 { 0.1 } else { 1.0 / 60.0 };
         raw.time = Some(self.clock);
@@ -666,7 +705,12 @@ impl Gestures {
             // M36_GESTES=dossier : une image de la fenêtre après chaque geste.
             if let Some(dir) = std::env::var_os("M36_GESTES") {
                 let file = format!("{:02}-{}.png", self.passed + self.failed, name.replace([':', '/'], ""));
-                crate::capture::store(ctx, PathBuf::from(dir).join(file), Arc::default());
+                let file = PathBuf::from(dir).join(file);
+                if app.mini.open {
+                    app.mini.shoot(ctx, file);
+                } else {
+                    crate::capture::store(ctx, file, Arc::default());
+                }
             }
             self.current = None;
             // Écarte les gestes, pour qu'ils ne forment pas un double-clic.

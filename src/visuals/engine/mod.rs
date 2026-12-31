@@ -4,15 +4,18 @@
 pub(crate) mod bench;
 pub(crate) mod compose;
 pub mod pace;
+pub(crate) mod react;
 pub mod rules;
 pub mod scene;
 pub mod timing;
 
 use crate::gpu::{self, Key};
+use crate::text::{Use, Words};
 use crate::{Family, Frame, Look, Palette, Path, Visualizer};
-use compose::{Compose, Draw, Stage};
+use compose::{Caption, Compose, Draw, Stage};
 use egui::{Color32, Rect, Ui, vec2};
 use m36_analyse::SoundFrame;
+use react::Motion;
 use scene::{Blend, Heard, Layer, Scene};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,6 +26,8 @@ pub use compose::{init, release};
 
 /// Durée du fondu entre deux visualiseurs simples, en secondes.
 const QUICK: f32 = 0.45;
+/// Et entre deux variantes de la même animation : l'une devient l'autre.
+const SLOW: f32 = 1.8;
 
 /// Une animation quittée depuis ce délai rend ce qu'elle garde en mémoire.
 const UNSEEN: Duration = Duration::from_secs(12);
@@ -44,6 +49,26 @@ struct State {
 struct Playing {
     scene: Arc<Scene>,
     states: Vec<State>,
+    /// Shader de chaque couche à l'image d'avant : ses réactions en dépendent.
+    last: Vec<Option<Key>>,
+}
+
+impl State {
+    /// Le même instant du voyage, pour une autre couche.
+    fn another(&self) -> Self {
+        let path = Path { id: NEXT.fetch_add(1, Ordering::Relaxed), ..self.path };
+        Self { heard: self.heard.clone(), time: self.time, path }
+    }
+}
+
+impl Playing {
+    /// Vrai si l'autre scène est la même animation seule, dans une autre variante.
+    fn same(&self, other: &Scene) -> bool {
+        match (&self.scene.layers[..], &other.layers[..]) {
+            ([a], [b]) => a.animation == b.animation,
+            _ => false,
+        }
+    }
 }
 
 /// Dessin fait par egui, posé après la carte graphique.
@@ -72,16 +97,19 @@ pub struct Engine {
     pub fading: bool,
     /// Animations vues récemment, et quand : les autres ont rendu leur mémoire.
     seen: Vec<(usize, Instant)>,
+    /// Mots posés sur les animations.
+    words: Words,
 }
 
 impl Engine {
     pub fn new(visuals: Vec<Box<dyn Visualizer>>) -> Self {
-        Self { visuals, now: None, old: None, fade: 1.0, animated: false, fading: false, seen: Vec::new() }
+        Self { visuals, fade: 1.0, ..Default::default() }
     }
 
     /// Plus rien à l'écran : les scènes repartiront de zéro, sans fondu depuis une image oubliée.
     pub fn rest(&mut self) {
         (self.now, self.old, self.fade) = (None, None, 1.0);
+        self.words = Words::default();
         for (i, _) in self.seen.drain(..) {
             self.visuals[i].rest();
         }
@@ -113,7 +141,11 @@ impl Engine {
         match &mut self.now {
             Some(p) if p.scene.name == scene.name => p.scene = scene.clone(),
             _ => {
-                let new = Playing { scene: scene.clone(), states: Vec::new() };
+                let mut new = Playing { scene: scene.clone(), states: Vec::new(), last: Vec::new() };
+                // Une autre variante reprend le voyage où il en est : seul l'aspect change.
+                if let Some(p) = self.now.as_ref().filter(|p| p.same(scene)) {
+                    new.states = p.states.iter().map(State::another).collect();
+                }
                 // Un second changement pendant un fondu repart de ce qui domine à l'écran.
                 let last = self.now.replace(new);
                 if self.fade > 0.5 || self.old.is_none() {
@@ -125,12 +157,21 @@ impl Engine {
         if self.old.is_none() {
             self.fade = 1.0;
         }
-        let Self { visuals, now, old, fade, animated, fading, seen } = self;
+        let Self { visuals, now, old, fade, animated, fading, seen, words } = self;
         *animated = old.is_some();
         *fading = old.is_some();
         let Some(now) = now else { return };
-        let (stage, overs, moving) = prepare(visuals, now, base, looks, base.dt);
+        let (mut stage, overs, moving) = prepare(visuals, now, base, looks, base.dt);
         *animated |= moving;
+        // L'animation « Texte » porte déjà ses mots.
+        let own = now.scene.active().any(|(_, l)| l.animation == "texte");
+        let (caption, spare) = if base.options.text.text.on && !own {
+            *animated = true;
+            letter(words, &mut stage, base, rect, ui.ctx())
+        } else {
+            *words = Words::default();
+            (None, None)
+        };
         let ready = stage.layers.iter().all(|l| gpu::is_ready(l.shader.key));
         let at = Instant::now();
         for (_, l) in now.scene.active() {
@@ -147,15 +188,26 @@ impl Engine {
             keep
         });
         // Le fondu attend que la nouvelle scène soit construite : l'ancienne reste en place.
-        let length = if now.scene.layers.len() > 1 { now.scene.crossfade.max(0.05) } else { QUICK };
+        let same = old.as_ref().is_some_and(|p| p.same(&now.scene));
+        let length = match now.scene.layers.len() {
+            0 | 1 if same => SLOW,
+            0 | 1 => QUICK,
+            _ => now.scene.crossfade.max(0.05),
+        };
         if ready {
-            *fade += base.dt / length;
+            *fade += base.real / length;
         }
         if *fade >= 1.0 {
             *old = None;
         }
         let t = fade.clamp(0.0, 1.0);
         let before = old.as_mut().map(|p| {
+            if same {
+                // Les deux aspects avancent ensemble : l'horizon ne se dédouble pas.
+                for (a, b) in p.states.iter_mut().zip(&now.states) {
+                    (a.time, a.path.travel) = (b.time, b.path.travel);
+                }
+            }
             // Un visualiseur présent des deux côtés n'avance qu'une fois.
             let shared =
                 p.scene.layers.iter().any(|a| now.scene.layers.iter().any(|b| a.animation == b.animation));
@@ -169,13 +221,14 @@ impl Engine {
         };
         let (old_stage, old_overs) = before.map_or((None, Vec::new()), |(s, o, _)| (Some(s), o));
         let old_stage = old_stage.filter(|s| !s.layers.is_empty());
+        let grade = old_stage.as_ref().map_or(stage.motion, |o| o.motion.mix(stage.motion, t));
         let has_shader = !stage.layers.is_empty();
         if !ready && old_stage.is_none() && old_overs.is_empty() {
             waiting(ui, rect);
         }
         if has_shader || old_stage.is_some() {
             let ppp = ui.ctx().pixels_per_point();
-            let warm: Vec<Key> = stage.layers.iter().map(|l| l.shader.key).collect();
+            let warm: Vec<Key> = stage.layers.iter().map(|l| l.shader.key).chain(spare).collect();
             Compose {
                 ctx: ui.ctx().clone(),
                 size: [(rect.width() * ppp).max(1.0), (rect.height() * ppp).max(1.0)],
@@ -183,7 +236,8 @@ impl Engine {
                 now: (has_shader && ready).then_some(stage),
                 old: old_stage,
                 fade: t,
-                glow,
+                glow: glow * grade.glow,
+                grade: [grade.light, grade.color, grade.zoom],
                 warm,
             }
             .add(ui, rect);
@@ -195,6 +249,60 @@ impl Engine {
                 draw_over(ui, rect, visuals, base, &o, k);
             }
         }
+        if let Some(c) = caption {
+            c.add(ui, rect);
+        }
+    }
+}
+
+/// Avance les mots d'une image. Dans le diaporama, le mot est confié à la photo ; ailleurs, il se pose
+/// sur l'écran. Rend aussi le shader à préparer pour la photo.
+fn letter(
+    words: &mut Words,
+    stage: &mut Stage,
+    base: &Frame<'_>,
+    rect: Rect,
+    ctx: &egui::Context,
+) -> (Option<Caption>, Option<Key>) {
+    let s = &base.options.text;
+    let p = &base.palette;
+    // Les couleurs de l'animation dessous : celles de l'image, si elle les suit.
+    let mut uniforms = gpu::shader(gpu::Kind::Text, base, [p.accent, p.secondary, p.background]).uniforms;
+    if let Some(l) = stage.layers.first() {
+        (uniforms.accent, uniforms.second) = (l.shader.uniforms.accent, l.shader.uniforms.second);
+    }
+    let ppp = ctx.pixels_per_point();
+    let ratio = (rect.width() / rect.height().max(1.0)).max(0.1);
+    let photo = stage.layers.iter_mut().find(|l| l.shader.turn.is_some());
+    let turn = photo.as_ref().and_then(|l| l.shader.turn);
+    let carried = photo.filter(|l| crate::slideshow::carries(l.shader.key.part));
+    let usage = if carried.is_some() { Use::Photo } else { Use::Over };
+    let shown = words.step(s, base, turn, usage);
+    let warm = words.warm(usage);
+    let caption = |words| {
+        Some(Caption {
+            ctx: ctx.clone(),
+            size: [(rect.width() * ppp).max(1.0), (rect.height() * ppp).max(1.0)],
+            words,
+            uniforms,
+            warm: warm.into_iter().collect(),
+        })
+    };
+    let Some(mut l) = shown else {
+        return if usage == Use::Photo { (None, warm) } else { (caption(None), None) };
+    };
+    match carried {
+        Some(d) => {
+            if let Some(photos) = &d.shader.photos {
+                words.in_photo(&mut l, s, &photos.now, ratio);
+            }
+            d.shader.words = Some(Box::new(l));
+            (None, warm)
+        }
+        None => {
+            words.on_screen(&mut l, s);
+            (caption(Some(l)), None)
+        }
     }
 }
 
@@ -205,13 +313,14 @@ fn prepare(
     looks: &Looks<'_>,
     dt: f32,
 ) -> (Stage, Vec<Over>, bool) {
+    let motion = if base.options.react { Motion::of(base.sound) } else { Motion::default() };
     let start = || State {
         heard: Heard::default(),
         time: base.time,
         path: Path { id: NEXT.fetch_add(1, Ordering::Relaxed), travel: 0.0 },
     };
     p.states.resize_with(p.scene.layers.len(), start);
-    let mut stage = Stage { layers: Vec::new(), base: Color32::BLACK };
+    let mut stage = Stage { layers: Vec::new(), base: Color32::BLACK, motion };
     let mut overs = Vec::new();
     let mut moving = false;
     for (i, l) in p.scene.active() {
@@ -219,7 +328,9 @@ fn prepare(
         let (look, palette, speed) = looks(l);
         let state = &mut p.states[i];
         // Un drop emporte tout : le mouvement s'accélère un instant.
-        let speed = speed * (1.0 + 1.3 * base.sound.surge);
+        let own = motion.on(p.last.get(i).copied().flatten());
+        let speed = speed * (1.0 + 1.3 * base.sound.surge) * own.speed;
+        let look = Look { intensity: look.intensity * own.force, ..look };
         state.time += f64::from(dt * speed);
         let sound = state.heard.listen(base.sound, l, dt);
         let pace =
@@ -232,8 +343,10 @@ fn prepare(
         let info = v.info();
         moving |= info.animated;
         let shader = v.shader(&frame);
+        p.last.resize(p.scene.layers.len(), None);
+        p.last[i] = shader.as_ref().map(|s| s.key);
         if backdrop {
-            stage.base = palette.background;
+            (stage.motion, stage.base) = (motion.on(p.last[i]), palette.background);
         }
         let drawn = info.drawn || shader.is_none();
         let alone = shader.is_none();

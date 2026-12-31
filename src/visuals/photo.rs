@@ -200,8 +200,17 @@ pub fn half(v: f32) -> u16 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Une photo claire, et un personnage sombre debout au milieu.
+    pub fn standing() -> Photo {
+        Photo::new(RgbaImage::from_fn(1280, 720, |x, y| {
+            let body = x.abs_diff(640) < 110 && y > 230;
+            let head = x.abs_diff(640).pow(2) + y.abs_diff(170).pow(2) < 90 * 90;
+            image::Rgba(if body || head { [30, 20, 24, 255] } else { [190, 205, 220, 255] })
+        }))
+    }
 
     #[test]
     fn half_floats_and_levels() {

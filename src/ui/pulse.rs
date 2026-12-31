@@ -4,8 +4,11 @@ use crate::app::App;
 use crate::help;
 use crate::theme::Theme;
 use crate::widgets::{dim, section};
+use egui::ComboBox;
 use egui::{Color32, Role, Sense, Ui, WidgetInfo, pos2, vec2};
-use m36_analyse::Pulse;
+use m36_analyse::events::Kind;
+use m36_analyse::map::SURE;
+use m36_analyse::{Pulse, Style};
 
 pub fn text(p: Pulse) -> &'static str {
     match p {
@@ -16,8 +19,9 @@ pub fn text(p: Pulse) -> &'static str {
         Pulse::Drums => "Grosse caisse et caisse claire ensemble",
         Pulse::Hat => "Les petites cymbales aiguës, rapides",
         Pulse::Bass => "Les notes de basse",
-        Pulse::Voice => "Les notes chantées ou jouées dans les médiums",
+        Pulse::Tune => "Les notes des instruments qui portent l'air, sans la voix",
         Pulse::Drop => "Les gros retours de basse. Chacun accélère aussi l'animation un instant",
+        Pulse::Accent => "Les attaques les plus marquantes, quel que soit l'instrument. Idéal sans tempo net",
     }
 }
 
@@ -64,6 +68,52 @@ impl App {
         if self.state.playing && self.vue.map.is_none() {
             dim(ui, t, "Titre en cours d'analyse : le rythme est deviné à l'écoute.");
         }
+        self.reaction_section(ui, t);
+    }
+
+    /// Style du morceau, montées et drops, voix.
+    fn reaction_section(&mut self, ui: &mut Ui, t: &Theme) {
+        section(ui, t, "Réactions à la musique");
+        let own = self.vue.map.as_ref().map(|m| m.style);
+        let auto = own.map_or("Selon le morceau".into(), |s| format!("Selon le morceau : {}", s.name()));
+        let news = self.news();
+        let u = &mut self.config.ui;
+        ui.horizontal(|ui| {
+            help::label(ui, t, "Style", help::STYLE);
+            let shown = u.style.map_or(auto.clone(), |s| s.name().into());
+            ComboBox::from_id_salt("style").selected_text(shown).width(250.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut u.style, None, auto);
+                for s in Style::ALL {
+                    ui.selectable_value(&mut u.style, Some(s), s.name());
+                }
+            });
+        });
+        ui.checkbox(&mut u.react, "Suivre les montées, les drops et les pauses").on_hover_text(help::REACT);
+        ui.checkbox(&mut u.skip_voice, "Écarter la voix").on_hover_text(help::VOICE);
+        if self.state.playing && !news.is_empty() {
+            dim(ui, t, news);
+        }
+    }
+
+    /// Ce que l'analyse voit en ce moment dans le titre.
+    fn news(&self) -> String {
+        let Some(m) = &self.vue.map else { return String::new() };
+        let trust = self.vue.moment.trust;
+        let tempo = if trust > SURE {
+            format!("Tempo net ({:.0} %) : {:.0} battements par minute", trust * 100.0, m.bpm)
+        } else {
+            format!("Tempo flou ({:.0} %) : les attaques mènent", trust * 100.0)
+        };
+        let ms = (self.place * 1000.0) as u32;
+        // Un drop reste annoncé le temps de le voir agir.
+        let on = |e: &&m36_analyse::events::Event| ms >= e.ms && ms < e.ms + e.len_ms.max(2500);
+        let event = m.events.iter().rev().find(on).and_then(|e| match e.kind {
+            Kind::Build => Some("montée"),
+            Kind::Drop => Some("drop"),
+            Kind::Break => Some("pause"),
+            Kind::Syncope => None,
+        });
+        event.map_or(format!("{tempo}."), |e| format!("{tempo}. En ce moment : {e}."))
     }
 }
 

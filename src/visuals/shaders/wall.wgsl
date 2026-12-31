@@ -16,6 +16,8 @@ struct Sheet { at: vec2f, half_: vec2f, lean: f32, id: f32, z: f32, laid: f32, f
 struct Look { d: f32, q: vec2f, kind: i32, s: f32 };
 fn peek(p: vec2f, a: Sheet) -> Look {
   var e = p - a.at; var lean = a.lean; if (a.fall > 0.0) { let t = a.fall; e += vec2f(0.10 * sin(t * 2.6 + a.id) * t, 0.10 * t + 1.35 * t * t); lean += (hash(vec2f(a.id, 6.0)) - 0.5) * 2.2 * t * t + 0.10 * sin(t * 8.0); }
+  // Hors de portée, ombre comprise.
+  let reach_ = length(a.half_) + 0.08; if (dot(e, e) > reach_ * reach_) { return Look(9.0, vec2f(0.0), 1, 0.0); }
   e = rot(lean) * e; let q = vec2f(e.x, -e.y); var d = box(q, a.half_, 0.0015);
   // Le bord inférieur se déroule sous le balai du colleur.
   if (a.laid < 1.0) { let y = -a.half_.y + 2.0 * a.half_.y * a.laid; let r = 0.016; let roll = box(q - vec2f(0.0, y + r * 0.6), vec2f(a.half_.x * 1.01, r), 0.004); if (roll < 0.0 && a.laid > 0.0) { return Look(roll, vec2f(0.5, clamp((q.y - y) / r * 0.5 + 0.2, 0.0, 1.0)), 3, 0.0); } d = max(d, q.y - y); return Look(d, q / a.half_ * 0.5 + 0.5, 1, 0.0); }
@@ -39,6 +41,8 @@ fn face_of(l: Look, a: Sheet, f: f32) -> vec3f {
 // Un mur de rue couvert d'affiches : chaque case en change à son tour.
 const TURN = 7.0;
 // Affiche d'une case du mur ; `old` : celle qui était là avant.
+// Une case change-t-elle en ce moment ? `falls` : et son ancienne affiche tombe-t-elle ?
+fn changing(id: vec2f, falls: bool) -> bool { let h = hash2(id * 1.7 + 3.0); let n = u.eye.x + floor(h.x * TURN) + 70.0; let turn = floor(n / TURN); return n - TURN * turn < 0.5 && (!falls || hash2(vec2f(turn - 1.0, h.y * 40.0) + id).y > 0.52); }
 fn slot(id: vec2f, old: bool) -> Sheet {
   let h = hash2(id * 1.7 + 3.0); let g = hash2(id * 2.3 + 11.0); let n = u.eye.x + floor(h.x * TURN) + 70.0; let age = n - TURN * floor(n / TURN); let turn = floor(n / TURN) - select(0.0, 1.0, old); let who = 1100.0 + turn * 3.0 + 4.0 * id.x + 5.0 * id.y; let k = hash2(vec2f(turn, h.y * 40.0) + id);
   let at = vec2f((id.x + 0.5 * f32(i32(abs(id.y)) % 2)) * 0.355 + (k.x - 0.5) * 0.05, id.y * 0.475 + 0.235 + (k.y - 0.5) * 0.05); let half_ = vec2f(0.182, 0.260) * (0.90 + 0.20 * k.x); let torn = k.y > 0.52; var s = Sheet(at, half_, (k.x - 0.5) * 0.10, who, -age * 2.0 + h.y, 9.0, 0.0, 0.0, k.x);
@@ -46,13 +50,17 @@ fn slot(id: vec2f, old: bool) -> Sheet {
   if (age < 0.5) { let start = select(0.0, 0.55, torn); s.laid = clamp((t - start) / 0.62, 0.0, 1.0); if (s.laid >= 1.0) { s.laid = 1.0 + t - start - 0.62; } s.z += 20.0; } else { let wind = 0.5 + 0.5 * sin(u.time * 2.1 + h.x * 30.0); s.lift = max(age - 2.5, 0.0) * 0.020 * (0.75 + 0.5 * k.y) + step(2.5, age) * (0.012 * wind + 0.030 * u.up.x * u.look.y) * (0.4 + 0.2 * age); }
   return s;
 }
+// Case du mur, parmi celles qui peuvent couvrir ce point : deux par rangée, en montant.
+fn place_of(p: vec2f, row0: f32, i: i32) -> vec2f { let row = row0 + f32(i / 2); let odd = 0.5 * f32(i32(abs(row)) % 2); return vec2f(ceil(p.x / 0.355 - odd - 0.69) + f32(i % 2), row); }
 fn street(p: vec2f) -> vec3f {
   let f = px(); var top = Look(9.0, vec2f(0.0), 0, 0.0); var next = top; var a = Sheet(vec2f(0.0), vec2f(1.0), 0.0, 0.0, -99.0, 9.0, 0.0, 0.0, 0.0); var b = a; var over: array<vec2f, 4>;
   // Au plus deux colonnes et deux rangées peuvent couvrir un point. Une affiche qui tombe vient de plus haut.
   let row0 = ceil((p.y - 0.565) / 0.475); let fresh_ = since() < 1.3; let count = select(4, select(8, 14, fresh_ && since() > 0.25), fresh_);
-  for (var i = 0; i < count; i++) {
-    let old = i > 3; let row = row0 + f32(select(i, i - 4, old) / 2); let odd = 0.5 * f32(i32(abs(row)) % 2); let s = slot(vec2f(ceil(p.x / 0.355 - odd - 0.69) + f32(i % 2), row), old);
-    if (s.laid <= 0.0 || (old && s.z < -26.0 && s.fall <= 0.0) || (i > 7 && s.fall <= 0.0)) { if (!old) { over[i] = vec2f(-99.0, 9.0); } continue; }
+  // Sous elles, seules comptent les anciennes affiches des cases qui changent : elles se comptent sur une main. Plus haut, seules celles qui tombent.
+  var found: array<vec2f, 6>; var many = 0; if (fresh_) { for (var i = 0; i < count - 4; i++) { let id = place_of(p, row0, i); if (many < 6 && changing(id, i > 3)) { found[many] = id; many++; } } }
+  for (var i = 0; i < 4 + many; i++) {
+    let old = i > 3; var id: vec2f; if (old) { id = found[i - 4]; } else { id = place_of(p, row0, i); } let s = slot(id, old);
+    if (s.laid <= 0.0) { if (!old) { over[i] = vec2f(-99.0, 9.0); } continue; }
     let l = peek(p, s); if (!old) { over[i] = vec2f(s.z, l.d); } if (l.d < f * 0.6) { if (s.z > a.z) { b = a; next = top; a = s; top = l; } else if (s.z > b.z) { b = s; next = l; } }
   }
   var shade = 0.0; for (var i = 0; i < 4; i++) { if (over[i].x > a.z + 0.01) { shade = max(shade, smoothstep(0.022, 0.0, over[i].y) * 0.42); } }

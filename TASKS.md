@@ -29,6 +29,8 @@ Critères communs à chaque tâche : `cargo test -p <module>`, `cargo clippy --a
 | S5-15 | Rythme suivi au choix, douze effets d'images, Pistes plus tolérant, Esquive | m36-analyse, m36-jeux, m36-visuals, m36-ui | S5-14 | frappes reconnues sur sons fabriqués, moins de 10 % à pleine finesse |
 | S5-16 | Buée, peinture, maison 3D, pages, climat, mondes sans rechargement | m36-visuals, m36-ui | S5-15 | moins de 1,6 ms par image, sol visible jamais refait |
 | S5-17 | Sept animations, huit effets d'images, vinyle à scratcher | m36-core, m36-visuals, m36-ui | S5-16 | moins de 1,67 ms par image en 3440 × 1440, un tour = 1,8 s de musique, gestes du disque réussis |
+| S5-18 | Texte animé, montées et drops, confiance du tempo, style, voix écartée, halo de l'éventail | m36-analyse, m36-core, m36-visuals, m36-ui | S5-17 | moins de 1,67 ms par image en 3440 × 1440, mots sur les seules basses, gestes réussis |
+| S5-19 | Barre sur une ligne, mini lecteur, diffusion, couleur de qualité, cases des effets, poses de la table, cercle d'incantation, pause franche | m36-core, m36-visuals, m36-ui | S5-18 | télévision simulée, contrastes ≥ 4,5, rien ne bouge en pause, moins de 1,67 ms par image en 3440 × 1440, gestes réussis |
 | S5-9 | Fond d'écran animé | projet 36Wallpapers | S5-6 | **plus tard, dans l'autre projet** |
 | S6-1 | Mode tactile et molette | m36-ui | S3-1 | 24 crans par tour |
 | S7-1 | Quatre platines, enregistrement | m36-core, m36-ui | S1-3 | mix relu |

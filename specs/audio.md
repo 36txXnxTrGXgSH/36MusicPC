@@ -18,3 +18,16 @@
 - **Son** : courbe d'Hermite sur quatre points, moyenne du chemin parcouru au-delà de la vitesse 1.
 - **Coupures** (`Style`) : Libre (Maj, clic droit ou second doigt), Chirp (à chaque changement de sens), Transform (hachures au rythme du morceau), Flare (un clic au milieu du geste).
 - **Limites** : on ne recule pas de plus de dix secondes ; la platine principale seulement ; rien pendant un jeu.
+
+## Diffusion sur un appareil (`src/core/cast/`)
+
+- **Quand** : recherche lancée par l'ouverture de la fenêtre, 25 secondes au plus, arrêtée avec elle. Rien d'automatique, rien au démarrage.
+- **Sorties de Windows et Bluetooth** : la lecture change de sortie sans toucher aux réglages ; si l'appareil disparaît, le son revient seul sur l'ordinateur. Le Bluetooth passe par les fonctions de Windows : liste, association sans code, reconnexion d'un appareil déjà associé.
+- **Réseau local (UPnP AV, dit DLNA)** : appel SSDP depuis chaque adresse locale, description lue chez l'appareil, commandes `AVTransport`. L'appareil vient chercher un flux sans fin : WAV 16 bits, sinon échantillons bruts L16, à 44,1 ou 48 kHz, avec un souffle d'un demi-pas.
+- **Ce qui part** : le son après l'égaliseur et avant le volume, comme l'enregistrement. L'ordinateur se tait quand l'appareil joue. En pause, du silence part, pour garder la connexion.
+- **Volume** : celui de l'appareil, lu au début et jamais imposé. S'il ne se règle pas à distance, le curseur agit sur le flux.
+- **Retard** : l'appareil garde quelques secondes d'avance. L'écart entre le temps envoyé et la position annoncée est mesuré, puis appliqué à la position affichée et au son que suivent les animations.
+- **Sécurité** : adresses locales seulement ; une description doit venir de l'appareil qui répond ; le serveur n'écoute que sur l'adresse du réseau, pour un seul invité, à un chemin tiré au hasard, et se ferme avec la diffusion. Aucune crate réseau : `std::net`.
+- **Mode exclusif et DoP** : suspendus pendant une diffusion.
+- **Non pris en charge** : Google Cast et AirPlay, qui demandent chacun leur protocole chiffré.
+- **Essais** : `cast/tests.rs` simule une télévision sur la boucle locale : recherche, formats refusés, volume, retard, arrêt à la télécommande.

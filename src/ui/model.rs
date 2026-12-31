@@ -1,5 +1,6 @@
 //! Vues de la bibliothèque : regroupements, colonnes, tris et sélection. Aucun dessin ici.
 
+use crate::rank::Rank;
 use m36_core::library::search::{fold, sort_key};
 use m36_core::library::smart::album_order;
 use m36_core::library::{Snapshot, Track};
@@ -46,6 +47,8 @@ pub struct Group {
     pub subtitle: String,
     pub cover: Option<String>,
     pub tracks: Vec<i64>,
+    /// Qualité commune à tous ses titres.
+    pub rank: Option<Rank>,
 }
 
 fn key_of(kind: GroupKind, t: &Track) -> String {
@@ -101,7 +104,8 @@ pub fn groups(tracks: &[Arc<Track>], kind: GroupKind) -> Vec<Group> {
             };
             let cover = list.iter().find_map(|t| t.cover.clone());
             let tracks = list.iter().map(|t| t.id).collect();
-            Some((sort, Group { key, title, subtitle, cover, tracks }))
+            let rank = Rank::shared(list.iter().map(|t| t.as_ref()));
+            Some((sort, Group { key, title, subtitle, cover, tracks, rank }))
         })
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));

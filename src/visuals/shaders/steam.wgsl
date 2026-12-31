@@ -44,7 +44,8 @@ const HOLD = 3.1; const BACK = 7.2;
 // `ago` : secondes depuis que la main est passée ici ; `d` : distance au bord de sa trace, négative
 // dedans ; `along` et `across` : repère de son geste.
 fn passed(ago: f32, d: f32, along: f32, across: f32, p: vec2f, w: ptr<function, Wipe>) {
-  if (ago < 0.0) { return; }
+  // Trop loin de la trace, ou la buée déjà revenue : rien à voir.
+  if (ago < 0.0 || d > 0.07 || ago > BACK + 0.85) { return; }
   // Les doigts laissent des filets, la buée revient par plaques en partant des bords.
   let film = 0.30 * smoothstep(0.45, 0.85, noise(vec2f(across * 85.0, along * 2.2))) + 0.12 * smoothstep(0.55, 0.9, noise(vec2f(across * 210.0, along * 5.0)));
   let ragged = d + 0.020 * (noise(p * 26.0) - 0.5) + 0.012 * (noise(vec2f(across * 60.0, along * 3.0)) - 0.5); let k = smoothstep(0.004, -0.010, ragged);

@@ -29,6 +29,8 @@ pub enum Action {
     OpenLayers,
     ToggleLayer(usize),
     ViewInfo,
+    /// Mots posés sur l'animation.
+    ToggleText,
     Snapshot,
     Film,
     Game,
@@ -46,6 +48,8 @@ pub enum Action {
     Tempo,
     ThemeEditor,
     ToggleRecording,
+    MiniPlayer,
+    Cast,
     LoopStart,
     LoopEnd,
     ClearLoop,
@@ -96,12 +100,15 @@ pub fn catalog() -> Vec<(Action, &'static str, &'static str)> {
         (LayerTable, "Table visuelle : régler les couches de l'image", "L"),
         (ToggleLayer(0), "Cacher ou montrer une couche", "1 à 8"),
         (ViewInfo, "Titre et temps sur l'image", "I"),
+        (ToggleText, "Texte animé sur l'image", "T"),
         (Game, "Jeux de rythme : Pistes, Cibles et Glisse", "J"),
         (Snapshot, "Enregistrer l'image affichée", "Ctrl+Maj+S"),
         (Film, "Filmer l'animation, ou arrêter la vidéo", "Ctrl+Maj+R"),
         (Lock, "Verrouiller les commandes en plein écran", "Ctrl+L"),
         (ToggleMode, "Mode tactile ou classique", "Ctrl+T"),
         (TogglePanel, "Afficher ou cacher le panneau À l'écoute", "Ctrl+P"),
+        (MiniPlayer, "Mini lecteur", "Ctrl+M"),
+        (Cast, "Diffuser sur un appareil", ""),
         (Equalizer, "Égaliseur", "Ctrl+E"),
         (Tempo, "Vitesse et tonalité", ""),
         (LoopStart, "Début de la boucle ici", "A"),
@@ -134,6 +141,7 @@ fn shortcuts() -> Vec<(Modifiers, Key, Action, bool)> {
         (CTRL, Key::T, ToggleMode, true),
         (CTRL, Key::P, TogglePanel, true),
         (CTRL, Key::E, Equalizer, true),
+        (CTRL, Key::M, MiniPlayer, true),
         (CTRL, Key::N, NewPlaylist, true),
         (CTRL, Key::Comma, Go(View::Settings), true),
         (NONE, Key::F5, Scan, true),
@@ -170,6 +178,7 @@ fn view_shortcuts() -> Vec<(Modifiers, Key, Action)> {
         (NONE, Key::C, NextColors),
         (NONE, Key::L, LayerTable),
         (NONE, Key::I, ViewInfo),
+        (NONE, Key::T, ToggleText),
     ]
 }
 
@@ -287,10 +296,24 @@ impl App {
             }
             Action::ToggleLayer(i) => self.toggle_layer(i),
             Action::ViewInfo => self.config.ui.view_info ^= true,
+            Action::ToggleText => {
+                let on = !self.config.ui.text.on;
+                self.config.ui.text.on = on;
+                self.hint(if on {
+                    "Texte affiché : vos mots se règlent dans l'apparence"
+                } else {
+                    "Texte retiré"
+                });
+            }
             // Deux images d'attente : le menu a le temps de se fermer.
             Action::Game => self.toggle_game(),
             Action::Film => self.toggle_film(),
             Action::Snapshot => self.vue.shot = Some(2),
+            Action::MiniPlayer => self.toggle_mini(ctx),
+            Action::Cast => {
+                self.player.cast.search();
+                self.dialog = Some(Dialog::Cast);
+            }
             Action::Lock => {
                 if self.config.ui.mode == Mode::Classic {
                     self.go(View::Visual);

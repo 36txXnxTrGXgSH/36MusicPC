@@ -9,9 +9,9 @@ Rust · egui · wgpu. En français, réalisé avec Claude.
 👉 **Page de présentation : https://36txxnxtrgxgsh.github.io/36MusicPC/**
 
 > 🔒 **Aucune connexion internet** : pas de compte, pas de statistiques, pas de mise à jour cachée.
-> Un test refuse toute bibliothèque réseau ajoutée au projet. Les deux seules connexions possibles,
-> à votre demande, restent locales : une radio de votre réseau, et une IA déjà installée sur
-> l'ordinateur.
+> Un test refuse toute bibliothèque réseau ajoutée au projet. Les seules connexions possibles,
+> à votre demande, restent locales : une enceinte ou une télévision de votre réseau, une radio de
+> votre réseau, et une IA déjà installée sur l'ordinateur.
 
 ![36MusicPC : les albums, avec une animation dans le panneau de droite](docs/images/01-accueil.png)
 
@@ -40,11 +40,16 @@ Au premier lancement, choisissez votre dossier de musique ou déposez-le sur la 
 - **Égaliseur** à 10 bandes, **volume égalisé** entre les titres (ReplayGain ou mesure EBU R128).
 - **Vitesse** et **tonalité** réglables séparément, boucle A/B.
 - **Mode exclusif** WASAPI et **DSD** par DoP. Sans réglage actif, les échantillons sortent inchangés.
+- **Diffuser sur un appareil** : enceinte ou casque Bluetooth, télévision ou enceinte Wi-Fi compatible DLNA, autre sortie de Windows. Le volume règle l'appareil, et l'image attend le son. Chromecast et AirPlay ne sont pas pris en charge.
+- **Mini lecteur** : une petite fenêtre avec lecture, volume et épingle, au premier plan, déplaçable ou bloquée.
 - Changement de casque ou d'enceintes sans relancer la lecture, touches multimédias, radio du réseau local.
+
+![Diffuser sur un appareil](docs/images/12-diffuser.jpg)
 
 ### Ranger
 - **Recherche instantanée**, même approximative : 4 recherches sur 3 900 titres en 13 ms.
 - Albums, artistes, genres, années, favoris, écoutés récemment, ajoutés récemment, peu écoutés.
+- **Couleur de qualité** : turquoise en haute résolution, or sans perte, argent pour l'AAC, l'Opus et le Vorbis. Un liseré de cette couleur entoure un album, un artiste, un genre ou une année dont tous les titres se valent.
 - **Playlists** et **playlists intelligentes** (« Rock, plus de 4 étoiles, pas écouté depuis un mois »).
 - **Étiquettes** modifiables, une par une ou par lot, notes, doublons, titres proches à l'oreille.
 - **Rangement du dossier** selon un modèle, avec annulation. Un fichier n'est jamais touché sans votre demande.
@@ -57,8 +62,12 @@ Des animations rangées par familles : classiques, 2D, 3D, époques, jeu vidéo,
 
 ![Neuf vues des lieux ajoutés en 1.8](docs/images/09-lieux.jpg)
 
-- **41 animations**, 183 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
+![Seize des vingt-huit effets de texte](docs/images/11-texte.jpg)
+
+- **42 animations**, 213 variantes, couleurs au choix, et **29 scènes** qui en mélangent plusieurs.
+- **« Texte »** : vos mots, frappés par les basses, avec 28 effets : néons, enseigne de bar, chrome, jeu de combat, onomatopée, feu, glitch… Seuls à l'écran, sur n'importe quelle animation, ou derrière le personnage de vos photos.
 - **« Selon la musique »** choisit la scène d'après le tempo, la tonalité et l'énergie, et change sur un temps fort.
+- **Réactions au morceau** : l'image se tend pendant une montée, éclate au drop et se calme pendant une pause, avec un dosage propre à chaque style. Quand le tempo est flou, les attaques des instruments prennent le relais ; la voix est écartée.
 - **Mondes en 3D** construits par le son : un même titre redonne toujours le même monde.
 - **« Plateforme »** : un petit héros en pixels court et saute au rythme du morceau, dans un monde sans fin. Dix décors, le jour, la nuit et la pluie s'enchaînent sans jamais recharger le niveau.
 - **« Maison 3D »** : une rue du matin à la nuit, sous le soleil, la pluie ou l'orage. La nuit, les fenêtres jouent la musique.
@@ -67,8 +76,9 @@ Des animations rangées par familles : classiques, 2D, 3D, époques, jeu vidéo,
 - **« Hublot »** et **« Système solaire »** : la Terre vue d'une station spatiale, et toutes les planètes.
 - **« Vieux téléviseur »** et **« Affiches »** : un poste cathodique qui grésille, et un mur où les affiches se décollent et se recouvrent.
 - **« Buée »** et **« Peinture »** : un miroir de douche embué, à deviner ou à essuyer, et des toiles abstraites peintes par le morceau.
-- **Diaporama** de vos images, avec cinquante-trois effets au rythme du morceau : page de BD, page tournée ou déchirée, peinture, buée, table de jeu, vieux téléviseur, fenêtre du train, cinéma en plein air, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
+- **Diaporama** de vos images, avec cinquante-quatre effets au rythme du morceau : cercle d'incantation, page de BD, page tournée ou déchirée, peinture, buée, table de jeu, vieux téléviseur, fenêtre du train, cinéma en plein air, mosaïque, vitrail… Le contour d'un personnage peut devenir un spectre.
   JPEG, PNG, WebP, GIF, SVG et bien d'autres, animations comprises.
+- **Effets au choix** : une case devant chaque effet dit lesquels reviennent en automatique. Une image ne revient jamais avec l'effet de son dernier passage, même après un redémarrage.
 - **Table visuelle** : opacité, mélange et bande de son écoutée, couche par couche.
 - **Capture** d'une image, ou **film** de l'animation avec le son.
 
@@ -119,7 +129,8 @@ graphique se plafonne dans les réglages. Mesures complètes : [specs/moteur-vis
 ## Confidentialité et sécurité
 
 - Bibliothèque, scores, réglages et journal restent dans le dossier des données. La désinstallation ne les supprime pas.
-- L'assistant n'accepte que les adresses de l'ordinateur ; la radio, seulement celles du réseau local.
+- L'assistant n'accepte que les adresses de l'ordinateur ; la radio et la diffusion, seulement celles du réseau local.
+- Les appareils ne sont cherchés que pendant que la fenêtre « Diffuser » est ouverte. Une télévision ou une enceinte vient chercher la musique à une adresse tirée au hasard, et elle seule est servie.
 - Les 593 dépendances sont vérifiées par `cargo audit` (failles connues) et `cargo deny` (licences, provenance).
 - Les essais comprennent des fichiers volontairement abîmés de 117 façons.
 

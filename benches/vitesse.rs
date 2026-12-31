@@ -32,8 +32,8 @@ fn speed(c: &mut Criterion) {
     let track: Vec<f32> = (0..48_000 * 180).map(song).collect();
     let build = || {
         let mut b = Builder::new(48_000.0);
-        track.chunks(4096).for_each(|p| b.push(p));
-        b.finish().unwrap()
+        track.chunks(4096).for_each(|p| b.push(p, &[]));
+        b.finish(None).unwrap()
     };
     c.bench_function("carte de trois minutes", |b| b.iter(|| black_box(build().bpm)));
 

@@ -8,6 +8,7 @@ use egui::{Response, Ui, vec2};
 use m36_analyse::Pulse;
 use m36_core::config::{Fps, Quality, VisualColors, VisualLook};
 use m36_visuals::engine::scene::{Blend, Layer, MOST, Mirror};
+use m36_visuals::text;
 
 /// Visualiseurs qui ont leur place directe dans « Affichage ».
 const DIRECT: [&str; 4] = ["pochette", "diaporama", "vinyle", "paroles"];
@@ -74,18 +75,31 @@ impl App {
             let stage = self.staged(None);
             let first = stage.layers.first().cloned().unwrap_or_default();
             let names = self.variants_of(&first.animation);
+            let id = first.animation.clone();
+            let turns = self.scene().is_none() && self.look(&id).auto;
+            if names.len() > 1 && self.scene().is_none() && !self.varies(&id) {
+                if choice(ui, turns, "Automatique", "") {
+                    self.change_look(|l| l.auto = true);
+                }
+                ui.separator();
+            }
             let mut each = |ui: &mut Ui, i: usize| {
-                if names.get(i).is_some_and(|n| choice(ui, first.variant == i, n, "")) {
+                if names.get(i).is_some_and(|n| choice(ui, !turns && first.variant == i, n, "")) {
                     self.set_variant(i);
                 }
             };
-            if first.animation == "diaporama" {
-                each(ui, 0);
-                for (shelf, list) in m36_visuals::slideshow::SHELVES {
-                    ui.menu_button(shelf, |ui| list.iter().for_each(|i| each(ui, *i)));
-                }
-            } else {
+            let shelves: &[(&str, &[usize])] = match first.animation.as_str() {
+                "diaporama" => &m36_visuals::slideshow::SHELVES,
+                "texte" => &text::SHELVES,
+                _ => &[],
+            };
+            if shelves.is_empty() {
                 (0..names.len()).for_each(|i| each(ui, i));
+            } else {
+                each(ui, 0);
+                for (shelf, list) in shelves {
+                    ui.menu_button(*shelf, |ui| list.iter().for_each(|i| each(ui, *i)));
+                }
             }
             act(self, ui, "Variante suivante", "V", Action::StepVariant(1));
             ui.separator();
@@ -118,6 +132,7 @@ impl App {
                 self.change_look(|x| *x = look);
             }
         });
+        ui.menu_button("Texte", |ui| self.words_menu(ui));
         ui.menu_button("Rythme suivi", |ui| {
             for p in Pulse::ALL {
                 if choice(ui, self.config.ui.pulse == p, p.name(), crate::pulse::text(p)) {
@@ -245,6 +260,37 @@ impl App {
         }
         if item(ui, "Ouvrir le dossier des scènes", "") {
             crate::settings::open_folder(&self.library.paths.scenes());
+        }
+    }
+
+    /// Mots posés sur l'animation : les afficher, et avec quel effet.
+    fn words_menu(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        if choice(ui, self.config.ui.text.on, "Sur l'animation (touche T)", crate::help::TEXT) {
+            self.perform(&ctx, Action::ToggleText);
+        }
+        if choice(ui, self.scene().is_none() && self.config.ui.visual == "texte", "Seul à l'écran", "") {
+            self.choose_visual("texte");
+        }
+        ui.separator();
+        let now = self.look("texte").variant;
+        let mut wanted = None;
+        let mut each = |ui: &mut Ui, i: usize| {
+            if choice(ui, now == i, text::STYLES[i], "") {
+                wanted = Some(i);
+            }
+        };
+        each(ui, 0);
+        for (shelf, list) in text::SHELVES {
+            ui.menu_button(shelf, |ui| list.iter().for_each(|i| each(ui, *i)));
+        }
+        if let Some(variant) = wanted {
+            let look = m36_core::config::VisualLook { variant, ..self.look("texte") };
+            self.config.ui.looks.insert("texte".into(), look);
+        }
+        ui.separator();
+        if item(ui, "Mots et réglages…", "") {
+            self.looks_open = true;
         }
     }
 

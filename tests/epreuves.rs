@@ -219,7 +219,8 @@ fn play_through(files: &[PathBuf], count: u64, reached: impl Fn(u64)) -> usize {
     let h = EngineHandle::start_with(OutputConfig::default(), Some((48_000, data.clone()))).unwrap();
     h.send(Command::Load { deck: 0, item: item(1), play: true });
     h.send(Command::SetNext(Some(item(2))));
-    let until = Instant::now() + Duration::from_secs(6 * count + 20);
+    // Ce délai ne repère qu'un blocage : il reste large pour un ordinateur occupé ailleurs.
+    let until = Instant::now() + Duration::from_secs(20 * count + 120);
     let (mut played, mut last) = (0, 0);
     loop {
         assert!(Instant::now() < until, "bloqué au titre {last}");
@@ -292,7 +293,7 @@ fn damaged_files_never_stop_the_program() {
                 Ok(_) => heard += 1,
                 Err(_) => refused += 1,
             }
-            let _ = carte::build(&p, &|| true);
+            let _ = carte::build(&p, "", &|| true);
             let _ = export::export(&request(
                 &p,
                 "",
@@ -327,18 +328,18 @@ fn odd_sounds_are_read_and_mapped() {
         let p = dir.path().join(format!("{rate}.wav"));
         wav(&p, rate, 12.0, song);
         assert_eq!(read_all(&p).unwrap(), (rate as usize * 12, rate));
-        let m = carte::build(&p, &|| true).unwrap().unwrap();
+        let m = carte::build(&p, "", &|| true).unwrap().unwrap();
         println!("{rate:6} Hz : {:5.1} BPM, {} temps", m.bpm, m.beats_ms.len());
         assert!((m.bpm - 120.0).abs() < 1.5, "{rate} Hz : {}", m.bpm);
     }
     let p = dir.path().join("b.wav");
     wav(&p, 44_100, 6.0, |_| 0.0);
-    assert!(carte::build(&p, &|| true).unwrap().is_none(), "un silence n'a pas de carte");
+    assert!(carte::build(&p, "", &|| true).unwrap().is_none(), "un silence n'a pas de carte");
     wav(&p, 44_100, 6.0, |s| if (s * 440.0).fract() < 0.5 { 1.0 } else { -1.0 });
-    carte::build(&p, &|| true).unwrap();
+    carte::build(&p, "", &|| true).unwrap();
     wav(&p, 44_100, 0.01, song);
     assert_eq!(read_all(&p).unwrap().0, 441);
-    let _ = carte::build(&p, &|| true);
+    let _ = carte::build(&p, "", &|| true);
 }
 
 /// Chaque format : lu en entier, puis coupé dans le même format, à la bonne durée.

@@ -174,6 +174,10 @@ impl EngineHandle {
         let _ = self.tx.send(command);
     }
 
+    pub fn sender(&self) -> Sender<Command> {
+        self.tx.clone()
+    }
+
     pub fn status(&self, deck: usize) -> DeckStatus {
         let (Some(shared), Some(timeline)) = (self.decks.get(deck), self.timelines.get(deck)) else {
             return DeckStatus::default();

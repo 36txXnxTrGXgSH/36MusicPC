@@ -6,9 +6,10 @@
 use super::scene::{Blend, Mirror};
 use super::timing::Timer;
 use crate::gpu::{
-    self, Bank, CANVAS, Key, SLOTS, Shader, Uniforms, build, filtering, layout, pass, picture, texture,
-    view_entry, with_common,
+    self, Bank, CANVAS, Key, PHOTO_SLOT, SCREEN_SLOT, SLOTS, Shader, Uniforms, build, filtering, layout,
+    pass, picture, texture, view_entry, with_common,
 };
+use crate::text::{Lettering, Use, pixels};
 use bytemuck::Zeroable;
 use egui::{PaintCallbackInfo, Rect, Ui};
 use egui_wgpu::wgpu;
@@ -48,6 +49,8 @@ impl Draw {
 pub(crate) struct Stage {
     pub layers: Vec<Draw>,
     pub base: egui::Color32,
+    /// Réactions communes : l'halo, la lumière, les couleurs et l'agrandissement s'appliquent à la fin.
+    pub motion: super::react::Motion,
 }
 
 /// Ce que l'écran doit montrer à cette image.
@@ -61,6 +64,8 @@ pub(crate) struct Compose {
     /// Avancement du fondu vers `now`, de 0 à 1.
     pub fade: f32,
     pub glow: f32,
+    /// Lumière, vivacité des couleurs et agrandissement de l'image finie.
+    pub grade: [f32; 3],
     /// Shaders à construire sans les attendre.
     pub warm: Vec<Key>,
 }
@@ -91,7 +96,15 @@ pub(crate) struct Studio {
     timer: Option<Timer>,
     /// Images à montrer : ancienne, nouvelle.
     result: Option<[usize; 2]>,
+    /// Mot à poser sur l'écran : effet, lettres, place en parts de l'écran.
+    caption: Option<(usize, u64, [f32; 4])>,
     data: Vec<u8>,
+}
+
+/// Range des réglages dans leur emplacement.
+fn put(data: &mut [u8], stride: u32, slot: usize, u: &Uniforms) {
+    let at = slot * stride as usize;
+    data[at..at + size_of::<Uniforms>()].copy_from_slice(bytemuck::bytes_of(u));
 }
 
 /// Format de la fenêtre, pour construire le studio à la première animation.
@@ -114,7 +127,7 @@ pub fn release(state: &RenderState) -> bool {
 
 impl Studio {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, target: wgpu::TextureFormat) -> Self {
-        let bank = Bank::new(device);
+        let bank = Bank::new(device, target);
         let entries = |n| -> Vec<_> { (0..n).map(picture).collect() };
         let pair = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("visuels.paire"),
@@ -129,10 +142,10 @@ impl Studio {
         let compose = with_common(&gpu::compose_text());
         let show = with_common(&gpu::show_text());
         Self {
-            blend: build(device, &compose, "blend", &two, CANVAS),
-            bright: build(device, &compose, "bright", &two, CANVAS),
-            soften: build(device, &compose, "soften", &two, CANVAS),
-            show: build(device, &show, "fs", &three, target),
+            blend: build(device, &compose, "blend", &two, CANVAS, false),
+            bright: build(device, &compose, "bright", &two, CANVAS, false),
+            soften: build(device, &compose, "soften", &two, CANVAS, false),
+            show: build(device, &show, "fs", &three, target, false),
             // Une couche décalée ou réduite se prolonge en miroir : aucun bord ne se voit.
             mirror: device.create_sampler(&wgpu::SamplerDescriptor {
                 address_mode_u: wgpu::AddressMode::MirrorRepeat,
@@ -147,6 +160,7 @@ impl Studio {
             four,
             pool: None,
             result: None,
+            caption: None,
             data: Vec::new(),
         }
     }
@@ -223,11 +237,10 @@ impl Studio {
             self.bank.moved();
         }
 
-        // Toutes les données partent en un seul envoi. Le dernier emplacement sert au fondu.
-        let stride = self.bank.stride as usize;
+        // Toutes les données partent en un seul envoi.
         self.data.clear();
-        self.data.resize(stride * SLOTS, 0);
-        for (slot, l) in old.iter().chain(&now).flat_map(|s| &s.layers).take(SLOTS - 1).enumerate() {
+        self.data.resize(self.bank.stride as usize * SLOTS, 0);
+        for (slot, l) in old.iter().chain(&now).flat_map(|s| &s.layers).take(SCREEN_SLOT).enumerate() {
             let mut u = l.shader.uniforms;
             u.size = size.map(|v| v as f32);
             u.layer = [l.blend as u8 as f32, l.opacity, l.pan, l.zoom];
@@ -238,8 +251,20 @@ impl Studio {
             if l.shader.key.kind.is_world() {
                 self.bank.worlds.aim(device, l.shader.key.kind, &mut u, l.shader.path);
             }
-            let at = slot * stride;
-            self.data[at..at + size_of::<Uniforms>()].copy_from_slice(bytemuck::bytes_of(&u));
+            if let Some(w) = &l.shader.words {
+                let mut own = u;
+                w.dress(&mut own);
+                match &l.shader.photos {
+                    // Le mot se dessine dans la photo, à sa taille à elle.
+                    Some(p) => {
+                        let (w, h) = p.now.levels[0].dimensions();
+                        own.size = [w as f32, h as f32];
+                        put(&mut self.data, self.bank.stride, PHOTO_SLOT, &own);
+                    }
+                    None => u = own,
+                }
+            }
+            put(&mut self.data, self.bank.stride, slot, &u);
         }
         let fade = match (&old, &now) {
             (Some(_), Some(_)) => c.fade.clamp(0.0, 1.0),
@@ -250,7 +275,8 @@ impl Studio {
         last.size = c.size;
         last.layer[1] = fade;
         last.shape[0] = c.glow;
-        self.put(SLOTS - 1, &last);
+        last.look = [c.grade[0], c.grade[1], c.grade[2], 0.0];
+        put(&mut self.data, self.bank.stride, SLOTS - 1, &last);
         queue.write_buffer(&self.bank.uniform, 0, &self.data);
 
         if let Some(t) = &mut self.timer {
@@ -270,11 +296,6 @@ impl Studio {
         self.result = Some([first, second]);
     }
 
-    fn put(&mut self, slot: usize, u: &Uniforms) {
-        let at = slot * self.bank.stride as usize;
-        self.data[at..at + size_of::<Uniforms>()].copy_from_slice(bytemuck::bytes_of(u));
-    }
-
     /// Empile une scène ; rend l'image qui la contient.
     fn stage(
         &mut self,
@@ -291,7 +312,7 @@ impl Studio {
         let mut under: Option<usize> = None;
         let take = |free: &mut Vec<usize>| free.pop().unwrap_or(0);
         for (i, l) in s.layers.iter().enumerate() {
-            if *slot as usize >= SLOTS - 1 {
+            if *slot as usize >= SCREEN_SLOT {
                 break;
             }
             let own = take(free);
@@ -361,9 +382,10 @@ impl Studio {
         let mut u = Uniforms::zeroed();
         u.size = [16.0; 2];
         u.layer = [kind as u8 as f32, opacity, 0.0, 1.0];
-        self.put(0, &u);
+        put(&mut self.data, self.bank.stride, 0, &u);
         u.layer = [0.0, 1.0, 0.0, 1.0];
-        self.put(SLOTS - 1, &u);
+        u.look = [1.0; 4];
+        put(&mut self.data, self.bank.stride, SLOTS - 1, &u);
         queue.write_buffer(&self.bank.uniform, 0, &self.data);
         let mut e = device.create_command_encoder(&Default::default());
         if let Some(p) = &self.pool {
@@ -399,11 +421,105 @@ impl Compose {
     fn keys(&self) -> impl Iterator<Item = Key> {
         let all = || self.now.iter().chain(&self.old).flat_map(|s| &s.layers);
         let layers = all().map(|l| l.shader.key).chain(all().filter_map(|l| l.shader.next));
+        let on_photos = all().filter(|l| l.shader.photos.is_some()).filter_map(|l| l.shader.words.as_ref());
+        let layers = layers.chain(on_photos.map(|w| Use::Photo.key(w.effect)));
         layers.chain(self.warm.iter().copied())
     }
 
     pub fn add(self, ui: &Ui, rect: Rect) {
         ui.painter().add(Callback::new_paint_callback(rect, self));
+    }
+}
+
+/// Mot posé sur l'écran, par-dessus tout ce que dessine une animation.
+pub(crate) struct Caption {
+    pub ctx: egui::Context,
+    /// Taille à l'écran, en pixels.
+    pub size: [f32; 2],
+    pub words: Option<Lettering>,
+    pub uniforms: Uniforms,
+    /// Shaders à construire sans les attendre.
+    pub warm: Vec<Key>,
+}
+
+impl Caption {
+    pub fn add(self, ui: &Ui, rect: Rect) {
+        ui.painter().add(Callback::new_paint_callback(rect, self));
+    }
+}
+
+impl Studio {
+    pub fn letter(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, c: &Caption) {
+        self.caption = None;
+        for key in c.words.iter().map(|w| Use::Over.key(w.effect)).chain(c.warm.iter().copied()) {
+            let ctx = c.ctx.clone();
+            self.bank.ready(device, key, move || ctx.request_repaint());
+        }
+        let Some(w) = &c.words else { return };
+        let mut u = c.uniforms;
+        w.dress(&mut u);
+        u.size = c.size;
+        let (table, area) = w.placed(c.size[0] / c.size[1]);
+        if self.bank.load_caption(device, queue, w, &u, &table) {
+            self.caption = Some((w.effect, w.sheet.id, area));
+        }
+    }
+
+    /// Pose le mot préparé. `view` et `clip` : la zone de l'animation et sa partie visible, en pixels.
+    pub fn show_caption(&self, pass: &mut wgpu::RenderPass<'_>, view: [u32; 4], clip: [u32; 4]) {
+        let Some((effect, sheet, area)) = self.caption else { return };
+        // Seule la zone du mot est calculée.
+        let p = pixels(area, [view[2], view[3]], 1);
+        let from = [0, 1].map(|k| (view[k] + p[k]).max(clip[k]));
+        let to = [0, 1].map(|k| (view[k] + p[k + 2]).min(clip[k] + clip[k + 2]));
+        if to[0] > from[0] && to[1] > from[1] {
+            pass.set_scissor_rect(from[0], from[1], to[0] - from[0], to[1] - from[1]);
+            self.bank.draw_caption(pass, effect, sheet);
+        }
+    }
+}
+
+/// Le studio, construit à la première animation.
+fn studio<'a>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    resources: &'a mut CallbackResources,
+) -> Option<&'a mut Studio> {
+    if resources.get::<Mutex<Studio>>().is_none() {
+        let format = resources.get::<Target>()?.0;
+        resources.insert(Mutex::new(Studio::new(device, queue, format)));
+    }
+    Some(resources.get_mut::<Mutex<Studio>>()?.get_mut().unwrap_or_else(|e| e.into_inner()))
+}
+
+impl CallbackTrait for Caption {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _: &ScreenDescriptor,
+        _: &mut wgpu::CommandEncoder,
+        resources: &mut CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        if let Some(s) = studio(device, queue, resources) {
+            s.letter(device, queue, self);
+        }
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        info: PaintCallbackInfo,
+        pass: &mut wgpu::RenderPass<'static>,
+        resources: &CallbackResources,
+    ) {
+        let area = |p: egui::epaint::ViewportInPixels| {
+            [p.left_px, p.top_px, p.width_px, p.height_px].map(|v| v.max(0) as u32)
+        };
+        if let Some(s) = resources.get::<Mutex<Studio>>() {
+            let s = s.lock().unwrap_or_else(|e| e.into_inner());
+            s.show_caption(pass, area(info.viewport_in_pixels()), area(info.clip_rect_in_pixels()));
+        }
     }
 }
 
@@ -416,13 +532,7 @@ impl CallbackTrait for Compose {
         encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        if resources.get::<Mutex<Studio>>().is_none()
-            && let Some(format) = resources.get::<Target>().map(|t| t.0)
-        {
-            resources.insert(Mutex::new(Studio::new(device, queue, format)));
-        }
-        if let Some(s) = resources.get_mut::<Mutex<Studio>>() {
-            let s = s.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = studio(device, queue, resources) {
             s.render(device, queue, encoder, self);
         }
         Vec::new()

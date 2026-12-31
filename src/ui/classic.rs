@@ -6,7 +6,9 @@ use crate::dialogs::Dialog;
 use crate::extract;
 use crate::fonts::{bold, icon, icons};
 use crate::help;
+use crate::mini;
 use crate::model::{Column, GroupKind, View, count_tracks, group_key, long_duration};
+use crate::rank::{Rank, Ranks};
 use crate::theme::mix;
 use crate::widgets::{self, dim, icon_button, line};
 use egui::{
@@ -22,12 +24,27 @@ use m36_visuals::clock;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+/// Hauteur de la barre du bas : une seule ligne.
+const BAR: f32 = 56.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PanelTab {
     #[default]
     Visual,
     Queue,
     Lyrics,
+}
+
+/// Liseré d'une pochette, carrée ou ronde.
+pub fn edge(ui: &Ui, rect: Rect, round: bool, radius: f32, color: Color32, width: f32) {
+    let line = Stroke::new(width, color);
+    if round {
+        let r = rect.width() * 0.46 + width * 0.5 + 1.0;
+        ui.painter().circle_stroke(rect.center(), r, line);
+    } else {
+        let corner = egui::CornerRadius::same(radius.min(24.0) as u8);
+        ui.painter().rect_stroke(rect, corner, line, egui::StrokeKind::Middle);
+    }
 }
 
 /// Titres en cours de glissement.
@@ -57,7 +74,7 @@ impl App {
             }
         }
         Panel::bottom("transport")
-            .exact_size(86.0)
+            .exact_size(BAR)
             .resizable(false)
             .show_separator_line(false)
             .frame(Frame::NONE)
@@ -358,6 +375,7 @@ impl App {
 
     fn grid(&mut self, ui: &mut Ui, kind: GroupKind) {
         let t = self.theme.clone();
+        let ranks = self.ranks;
         let groups = self.groups_of(kind);
         let name = match kind {
             GroupKind::Album => "Albums",
@@ -424,6 +442,10 @@ impl App {
                         } else {
                             widgets::cover(ui, &t, art, cover, t.radius);
                         }
+                        // Liseré de la qualité, quand tous les titres se valent.
+                        if let Some(c) = ranks.edge(g.rank) {
+                            edge(ui, art, round, t.radius, c, 2.0);
+                        }
                         let button =
                             Rect::from_center_size(art.right_bottom() - vec2(28.0, 28.0), vec2(40.0, 40.0));
                         let mut played = false;
@@ -438,7 +460,7 @@ impl App {
                             side,
                             &g.title,
                             FontId::new(t.font_size, t.family()),
-                            t.text,
+                            ranks.or(g.rank, t.text),
                         );
                         line(
                             ui,
@@ -455,6 +477,10 @@ impl App {
                                 format!("{}, {}", g.title, g.subtitle),
                             )
                         });
+                        let r = match g.rank.filter(|_| self.config.ui.quality_colors) {
+                            Some(q) => r.on_hover_text(format!("Qualité : {}", q.name().to_lowercase())),
+                            None => r,
+                        };
                         if r.drag_started() {
                             r.dnd_set_drag_payload(DragTracks {
                                 ids: g.tracks.clone(),
@@ -538,6 +564,10 @@ impl App {
                 let c = self.list.rows.iter().find_map(|x| x.cover.clone());
                 let c = self.covers.get(c.as_deref(), true);
                 widgets::cover(ui, &t, rect, c, t.radius);
+                let rank = Rank::shared(self.list.rows.iter().map(|x| x.as_ref()));
+                if let Some(c) = self.ranks.edge(rank) {
+                    edge(ui, rect, false, t.radius, c, 2.0);
+                }
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.add_space(6.0);
@@ -641,6 +671,7 @@ impl App {
         };
         let width = ui.available_width();
         let columns: Vec<Column> = Column::ALL.into_iter().filter(|c| width >= c.min_list_width()).collect();
+        let ranks = self.ranks;
         let rows = std::mem::take(&mut self.list.rows);
         let current = self.state.track.as_ref().map(|x| x.id);
         let mut events = Vec::new();
@@ -708,7 +739,9 @@ impl App {
                         let playing = current == Some(track.id);
                         row.set_selected(self.list.selected.contains(&track.id));
                         for c in &columns {
-                            row.col(|ui| cell(ui, &t, *c, track, playing, self.state.playing, &mut events));
+                            row.col(|ui| {
+                                cell(ui, (&t, &ranks), *c, track, (playing, self.state.playing), &mut events)
+                            });
                         }
                         let r = row.response();
                         if r.clicked() || r.secondary_clicked() || r.drag_started() {
@@ -940,6 +973,7 @@ impl App {
 
     // --- Transport -----------------------------------------------------------------------
 
+    /// Tout sur une ligne : pochette et titre, commandes, temps, volume, puis le reste sous « … ».
     fn transport(&mut self, ui: &mut Ui) {
         let t = self.theme.clone();
         let rect = ui.max_rect();
@@ -947,140 +981,170 @@ impl App {
         ui.painter().hline(rect.x_range(), rect.top(), Stroke::new(1.0, t.line()));
         let s = self.state.clone();
         let width = rect.width();
-        // Trois zones : titre, commandes, options. Le titre cède la place en premier.
-        let side = (width * 0.27).clamp(150.0, 380.0);
-        let left = Rect::from_min_max(rect.min, pos2(rect.left() + side, rect.bottom()));
-        let right = Rect::from_min_max(pos2(rect.right() - side, rect.top()), rect.max);
-        let middle = Rect::from_min_max(pos2(left.right(), rect.top()), pos2(right.left(), rect.bottom()));
+        // Quand la place manque : le titre raccourcit, puis le cœur et l'ordre de lecture s'effacent.
+        let (full, tight) = (width > 760.0, width < 620.0);
+        let mut x = rect.left() + 8.0;
 
-        let art = Rect::from_min_size(left.min + vec2(12.0, 12.0), vec2(62.0, 62.0));
+        let art = mini::centered(x, rect, vec2(40.0, 40.0));
         let cover = s.track.as_ref().and_then(|x| self.covers.track(x, false));
-        if s.track.is_some() {
-            widgets::cover(ui, &t, art, cover, t.radius * 0.7);
-        }
-        let open = ui
-            .interact(art, ui.scope_id().with("grande"), Sense::click())
-            .on_hover_text("Ouvrir le visualiseur (F)");
+        widgets::cover(ui, &t, art, cover, t.radius * 0.6);
+        let open = ui.interact(art, ui.scope_id().with("mini"), Sense::click());
+        open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Mini lecteur"));
+        let open = open.on_hover_text("Mini lecteur (Ctrl+M)");
+        let ctx = ui.ctx().clone();
         if open.clicked() {
-            let ctx = ui.ctx().clone();
-            self.perform(&ctx, Action::ToggleVisual);
+            self.perform(&ctx, Action::MiniPlayer);
         }
+        open.context_menu(|ui| {
+            for (name, key, action) in [
+                ("Mini lecteur", "Ctrl+M", Action::MiniPlayer),
+                ("Afficher le visualiseur", "F", Action::ToggleVisual),
+            ] {
+                if ui.add(egui::Button::new(name).shortcut_text(key)).clicked() {
+                    self.perform(&ctx, action);
+                    ui.close();
+                }
+            }
+        });
+        x = art.right() + 10.0;
         let (title, artist) = match (&s.track, &s.stream) {
             (Some(x), _) => (x.title.clone(), x.artist.clone()),
             (None, Some(u)) => ("Flux local".into(), u.clone()),
             _ => ("36MusicPC".into(), "Rien en lecture".into()),
         };
-        let x = if s.track.is_some() { art.right() + 12.0 } else { left.left() + 18.0 };
-        let heart = if s.track.is_some() && side > 230.0 { 34.0 } else { 0.0 };
-        let room = left.right() - x - heart;
-        line(ui, pos2(x, rect.top() + 14.0), room, &title, bold(t.font_size * 1.05), t.text);
-        line(
-            ui,
-            pos2(x, rect.top() + 16.0 + t.font_size * 1.4),
-            room,
-            &artist,
-            FontId::new(t.font_size * 0.94, t.family()),
-            t.text_dim,
-        );
+        let heart = full && s.track.is_some();
+        let room = if tight { 74.0 } else { (width * 0.17).clamp(100.0, 250.0) };
+        let color = self.ranks.or(s.track.as_ref().map(|t| Rank::of(t)), t.text);
+        let top = rect.center().y - t.font_size * 1.32;
+        line(ui, pos2(x, top), room, &title, bold(t.font_size), color);
+        let small = FontId::new(t.font_size * 0.88, t.family());
+        line(ui, pos2(x, top + t.font_size * 1.36), room, &artist, small, t.text_dim);
         if s.track.is_some() || s.stream.is_some() {
-            line(
-                ui,
-                pos2(x, rect.top() + 18.0 + t.font_size * 2.7),
-                room,
-                &s.info.quality(),
-                FontId::new(t.font_size * 0.8, t.family()),
-                t.text_dim,
-            );
-            let zone = Rect::from_min_size(
-                pos2(x, rect.top() + 18.0 + t.font_size * 2.7),
-                vec2(room.min(170.0), t.font_size * 1.1),
-            );
+            let zone = Rect::from_min_size(pos2(x, rect.top() + 6.0), vec2(room, BAR - 12.0));
             let r = ui.interact(zone, ui.scope_id().with("qualite"), Sense::hover());
-            help::bubble(r, "Qualité du fichier", &help::quality(&s.info.codec, s.info.lossless));
+            let text = format!("{}\n\n{}", s.info.quality(), help::quality(&s.info.codec, s.info.lossless));
+            help::bubble(r, &title, &text);
         }
-        if heart > 0.0
-            && let Some(x) = &s.track
-        {
-            let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
-                pos2(left.right() - 32.0, rect.top() + 26.0),
-                vec2(32.0, 32.0),
-            )));
+        x += room + 6.0;
+        let left = Rect::from_min_max(pos2(x, rect.top()), pos2(rect.right() - 6.0, rect.bottom()));
+        let middle = Layout::left_to_right(Align::Center);
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(left).layout(middle));
+        row.spacing_mut().item_spacing.x = 3.0;
+        self.transport_row(&mut row, heart, full, tight);
+    }
+
+    fn transport_row(&mut self, ui: &mut Ui, heart: bool, full: bool, tight: bool) {
+        let t = self.theme.clone();
+        let s = self.state.clone();
+        let player = self.player.clone();
+        let ctx = ui.ctx().clone();
+        let end = ui.max_rect().right();
+        if heart && let Some(x) = &s.track {
             let (g, h) = if x.favorite {
                 (icon::HEART_ON, "Retirer des favoris")
             } else {
                 (icon::HEART, "Ajouter aux favoris")
             };
-            if icon_button(&mut u, &t, g, 15.0, x.favorite, h).clicked() {
+            if icon_button(ui, &t, g, 14.0, x.favorite, h).clicked() {
                 self.set_favorite(&[x.id], !x.favorite);
             }
         }
-
-        let mut ui_mid = ui.new_child(egui::UiBuilder::new().max_rect(middle.shrink2(vec2(10.0, 6.0))));
-        self.transport_center(&mut ui_mid, middle.width() - 20.0);
-        let area = right.shrink2(vec2(12.0, 0.0));
-        let mut ui_right =
-            ui.new_child(egui::UiBuilder::new().max_rect(area).layout(Layout::right_to_left(Align::Center)));
-        self.transport_options(&mut ui_right, side - 24.0);
+        if full && icon_button(ui, &t, icon::SHUFFLE, 14.0, s.shuffle, "Lecture aléatoire").clicked() {
+            player.execute(Command::SetShuffle(!s.shuffle));
+        }
+        if icon_button(ui, &t, icon::PREVIOUS, 16.0, false, "Titre précédent (Ctrl+←)").clicked() {
+            player.execute(Command::Previous);
+        }
+        if widgets::play_button(ui, &t, s.playing, 38.0).clicked() {
+            player.execute(Command::Toggle);
+        }
+        if icon_button(ui, &t, icon::NEXT, 16.0, false, "Titre suivant (Ctrl+→)").clicked() {
+            player.execute(Command::Next);
+        }
+        let (g, help) = match s.repeat {
+            Repeat::Off => (icon::REPEAT, "Répétition : non"),
+            Repeat::All => (icon::REPEAT, "Répétition : toute la file"),
+            Repeat::One => (icon::REPEAT_ONE, "Répétition : ce titre"),
+        };
+        if full && icon_button(ui, &t, g, 14.0, s.repeat != Repeat::Off, help).clicked() {
+            self.perform(&ctx, Action::CycleRepeat);
+        }
+        // À droite : volume, panneau et « … ». La ligne de temps prend tout le reste.
+        let slide = if tight { 48.0 } else { 84.0 };
+        // Fenêtre étroite : le panneau n'y tient pas et le temps écoulé cède sa place à la ligne de temps.
+        let buttons = if tight { 2.0 } else { 3.0 };
+        let right = slide + buttons * 28.5 + (buttons + 1.0) * 3.0 + 6.0;
+        let clock_ = if tight { 40.0 } else { 46.0 };
+        let font = FontId::new(t.font_size * 0.84, egui::FontFamily::Monospace);
+        let time = |ui: &mut Ui, v: f64, align| {
+            let (r, _) = ui.allocate_exact_size(vec2(clock_, 24.0), Sense::hover());
+            let at = if align == Align2::RIGHT_CENTER { r.right_center() } else { r.left_center() };
+            ui.painter().text(at, align, clock(v), font.clone(), t.text_dim);
+        };
+        if !tight {
+            time(ui, s.position, Align2::RIGHT_CENTER);
+        }
+        let bar = (end - ui.cursor().left() - right - clock_ - 6.0).max(30.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(bar, 28.0), Sense::hover());
+        let map = self.vue.map.clone();
+        let line = extract::Timeline {
+            map: map.as_deref(),
+            position: self.place,
+            duration: s.duration,
+            range: s.loop_range,
+            window: (0.0, s.duration),
+            snap: self.config.ui.loop_snap,
+            grip: 7.0,
+            beats: false,
+        };
+        let (r, picked) = extract::timeline(ui, &t, rect, ui.scope_id().with("temps"), &line);
+        self.apply(picked);
+        if s.duration > 0.0 {
+            r.context_menu(|ui| self.loop_menu(ui));
+        }
+        time(ui, s.duration, Align2::LEFT_CENTER);
+        mini::volume(ui, &t, slide, (s.volume, s.mute), &player);
+        let help = "Panneau À l'écoute (Ctrl+P)";
+        if !tight && icon_button(ui, &t, icon::PANEL, 14.0, self.config.ui.now_playing, help).clicked() {
+            self.perform(&ctx, Action::TogglePanel);
+        }
+        self.more_menu(ui, full);
     }
 
-    fn transport_center(&mut self, ui: &mut Ui, width: f32) {
+    /// Bouton « … » : ce qui sert moins souvent. Il s'allume quand l'un d'eux est en service.
+    fn more_menu(&mut self, ui: &mut Ui, full: bool) {
         let t = self.theme.clone();
+        let ctx = ui.ctx().clone();
         let s = self.state.clone();
-        let player = self.player.clone();
-        let send = |c| player.execute(c);
-        let total = 44.0 + 2.0 * 34.0 + 2.0 * 30.4 + 4.0 * 8.0;
-        ui.horizontal(|ui| {
-            ui.add_space(((width - total) / 2.0).max(0.0));
-            ui.set_height(46.0);
-            if icon_button(ui, &t, icon::SHUFFLE, 15.0, s.shuffle, "Lecture aléatoire").clicked() {
-                send(Command::SetShuffle(!s.shuffle));
-            }
-            if icon_button(ui, &t, icon::PREVIOUS, 18.0, false, "Titre précédent (Ctrl+←)").clicked() {
-                send(Command::Previous);
-            }
-            if widgets::play_button(ui, &t, s.playing, 44.0).clicked() {
-                send(Command::Toggle);
-            }
-            if icon_button(ui, &t, icon::NEXT, 18.0, false, "Titre suivant (Ctrl+→)").clicked() {
-                send(Command::Next);
-            }
-            let (g, help) = match s.repeat {
-                Repeat::Off => (icon::REPEAT, "Répétition : non"),
-                Repeat::All => (icon::REPEAT, "Répétition : toute la file"),
-                Repeat::One => (icon::REPEAT_ONE, "Répétition : ce titre"),
+        let recording = self.player.is_recording();
+        let (eq, tempo) = (self.config.audio.eq_on, !s.tempo.is_neutral());
+        let cast = self.player.cast.is_on();
+        let on = recording || eq || tempo || cast;
+        let r = icon_button(ui, &t, icon::MORE, 15.0, on, "Diffuser, enregistrer, égaliseur, vitesse");
+        if recording {
+            let red = Color32::from_rgb(230, 60, 60);
+            ui.painter().circle_filled(r.rect.right_top() + vec2(-6.0, 6.0), 3.5, red);
+        }
+        egui::Popup::menu(&r).show(|ui| {
+            ui.set_min_width(230.0);
+            let mut item = |ui: &mut Ui, glyph: &str, name: &str, on: bool, action: Action| {
+                let label = RichText::new(name).color(if on { t.accent } else { t.text });
+                let icon = RichText::new(glyph).font(icons(13.0)).color(if on { t.accent } else { t.text });
+                if ui.add(egui::Button::new((icon, label)).min_size(vec2(220.0, 28.0))).clicked() {
+                    self.perform(&ctx, action);
+                    ui.close();
+                }
             };
-            if icon_button(ui, &t, g, 15.0, s.repeat != Repeat::Off, help).clicked() {
-                let ctx = ui.ctx().clone();
-                self.perform(&ctx, Action::CycleRepeat);
+            item(ui, icon::CAST, "Diffuser sur un appareil", cast, Action::Cast);
+            let record = if recording { "Arrêter l'enregistrement" } else { "Enregistrer ce qui est joué" };
+            item(ui, icon::RECORD, record, recording, Action::ToggleRecording);
+            item(ui, icon::EQUALIZER, "Égaliseur", eq, Action::Equalizer);
+            item(ui, icon::SPEED, "Vitesse et tonalité", tempo, Action::Tempo);
+            if !full {
+                ui.separator();
+                item(ui, icon::SHUFFLE, "Lecture aléatoire", s.shuffle, Action::ToggleShuffle);
+                item(ui, icon::REPEAT, "Répétition", s.repeat != Repeat::Off, Action::CycleRepeat);
             }
-        });
-        ui.horizontal(|ui| {
-            let font = FontId::new(t.font_size * 0.84, egui::FontFamily::Monospace);
-            let time = |ui: &mut Ui, v: f64, align| {
-                let (r, _) = ui.allocate_exact_size(vec2(52.0, 24.0), Sense::hover());
-                let at = if align == Align2::RIGHT_CENTER { r.right_center() } else { r.left_center() };
-                ui.painter().text(at, align, clock(v), font.clone(), t.text_dim);
-            };
-            time(ui, s.position, Align2::RIGHT_CENTER);
-            let bar = (width - 2.0 * 52.0 - 16.0).max(40.0);
-            let (rect, _) = ui.allocate_exact_size(vec2(bar, 24.0), Sense::hover());
-            let map = self.vue.map.clone();
-            let line = extract::Timeline {
-                map: map.as_deref(),
-                position: self.place,
-                duration: s.duration,
-                range: s.loop_range,
-                window: (0.0, s.duration),
-                snap: self.config.ui.loop_snap,
-                grip: 7.0,
-                beats: false,
-            };
-            let (r, picked) = extract::timeline(ui, &t, rect, ui.scope_id().with("temps"), &line);
-            self.apply(picked);
-            if s.duration > 0.0 {
-                r.context_menu(|ui| self.loop_menu(ui));
-            }
-            time(ui, s.duration, Align2::LEFT_CENTER);
         });
     }
 
@@ -1098,72 +1162,6 @@ impl App {
                 self.perform(&ctx, action);
                 ui.close();
             }
-        }
-    }
-
-    fn transport_options(&mut self, ui: &mut Ui, room: f32) {
-        let t = self.theme.clone();
-        let ctx = ui.ctx().clone();
-        ui.spacing_mut().item_spacing.x = 2.0;
-        let s = self.state.clone();
-        if room > 150.0
-            && icon_button(
-                ui,
-                &t,
-                icon::PANEL,
-                15.0,
-                self.config.ui.now_playing,
-                "Panneau À l'écoute (Ctrl+P)",
-            )
-            .clicked()
-        {
-            self.perform(&ctx, Action::TogglePanel);
-        }
-        if room > 180.0
-            && icon_button(ui, &t, icon::EQUALIZER, 15.0, self.config.audio.eq_on, "Égaliseur (Ctrl+E)")
-                .clicked()
-        {
-            self.perform(&ctx, Action::Equalizer);
-        }
-        let tempo = !s.tempo.is_neutral();
-        if room > 210.0 && icon_button(ui, &t, icon::SPEED, 15.0, tempo, "Vitesse et tonalité").clicked() {
-            self.perform(&ctx, Action::Tempo);
-        }
-        if room > 240.0
-            && icon_button(
-                ui,
-                &t,
-                icon::RECORD,
-                14.0,
-                self.player.is_recording(),
-                "Enregistrer ce qui est joué",
-            )
-            .clicked()
-        {
-            self.perform(&ctx, Action::ToggleRecording);
-        }
-        let bar = (ui.available_width() - 44.0).clamp(50.0, 130.0);
-        let (r, picked) = widgets::slider(ui, &t, bar, if s.mute { 0.0 } else { s.volume }, &[], "Volume");
-        if let Some(v) = picked {
-            self.player.execute(Command::SetVolume(v));
-            self.player.execute(Command::SetMute(false));
-        }
-        if r.hovered() {
-            let d = ui.input(|i| i.smooth_scroll_delta().y);
-            if d != 0.0 {
-                self.player.execute(Command::ChangeVolume(d / 1500.0));
-            }
-        }
-        r.on_hover_text(format!("Volume : {:.0} %", s.volume * 100.0));
-        let g = if s.mute || s.volume <= 0.0 {
-            icon::MUTE
-        } else if s.volume < 0.4 {
-            icon::VOLUME_LOW
-        } else {
-            icon::VOLUME
-        };
-        if icon_button(ui, &t, g, 15.0, false, "Couper le son (M)").clicked() {
-            self.player.execute(Command::ToggleMute);
         }
     }
 
@@ -1306,7 +1304,7 @@ impl App {
         // Les commandes n'apparaissent que lorsque la souris bouge.
         let idle = ui.input(|i| i.pointer.time_since_last_movement());
         if idle < 2.5 {
-            let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 86.0), rect.max);
+            let bar = Rect::from_min_max(pos2(rect.left(), rect.bottom() - BAR), rect.max);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
             self.transport(&mut child);
             if self.config.ui.layer_table {
@@ -1347,6 +1345,7 @@ impl App {
             ui.vertical_centered(|ui| dim(ui, &t, "La file est vide. Glissez des titres ici."));
         }
         let s = self.snapshot.clone();
+        let ranks = self.ranks;
         let height = t.font_size * 3.0;
         let mut drop_at = None;
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -1363,13 +1362,8 @@ impl App {
                 }
                 let Some(x) = s.get(item.track) else { continue };
                 let past = current.is_some_and(|c| i < c);
-                let color = if now {
-                    t.accent
-                } else if past {
-                    t.text_dim
-                } else {
-                    t.text
-                };
+                let color = ranks.or(Some(Rank::of(x)), if now { t.accent } else { t.text });
+                let color = if past { mix(color, t.sidebar, 0.42) } else { color };
                 let room = rect.width() - 76.0;
                 line(
                     ui,
@@ -1500,7 +1494,7 @@ impl App {
             return;
         }
         egui::Area::new(egui::Id::unique("messages"))
-            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -100.0))
+            .anchor(Align2::CENTER_BOTTOM, vec2(0.0, -BAR - 14.0))
             .order(egui::Order::Foreground)
             .interactable(false)
             .show(ctx, |ui| {
@@ -1546,11 +1540,10 @@ enum Event {
 
 fn cell(
     ui: &mut Ui,
-    t: &crate::theme::Theme,
+    (t, ranks): (&crate::theme::Theme, &Ranks),
     c: Column,
     x: &Track,
-    current: bool,
-    playing: bool,
+    (current, playing): (bool, bool),
     events: &mut Vec<Event>,
 ) {
     let text = |ui: &mut Ui, s: String, color: Color32| {
@@ -1572,7 +1565,13 @@ fn cell(
             let width = ui.available_width() - if heart { 30.0 } else { 0.0 };
             ui.allocate_ui(vec2(width.max(10.0), ui.available_height()), |ui| {
                 ui.set_width(width.max(10.0));
-                text(ui, x.title.clone(), if current { t.accent } else { t.text });
+                // La couleur dit la qualité ; le titre en cours se reconnaît aussi à son caractère gras.
+                let color = ranks.or(Some(Rank::of(x)), if current { t.accent } else { t.text });
+                let mut title = RichText::new(&x.title).color(color);
+                if current {
+                    title = title.font(bold(t.font_size));
+                }
+                ui.add(egui::Label::new(title).truncate().selectable(false));
             });
             if heart {
                 let g = if x.favorite { icon::HEART_ON } else { icon::HEART };
@@ -1615,7 +1614,7 @@ fn cell(
             {
                 parts.push(format!("{b} kbit/s"));
             }
-            text(ui, parts.join(" · "), t.text_dim);
+            text(ui, parts.join(" · "), ranks.or(Some(Rank::of(x)), t.text_dim));
         }
     }
 }
