@@ -4,7 +4,7 @@
 
 ## État
 
-Version 1.10.0 (1.9.0 jamais publiée, 1.8.0 en ligne). Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
+Version 1.10.0, en ligne (la 1.9.0 n'a jamais été publiée seule). Licence propriétaire depuis la 1.7.0 (`docs/LICENSING.md`). Sprints 0 à 9 faits, moteur visuel avancé compris (`specs/moteur-visuel.md`) : analyse, scènes, mondes 3D, boucle et extraits, jeux. Le serveur (sprint 10) n'est pas commencé : seuls ses traits existent, dans `src/core/remote_traits.rs`.
 
 ## Où toucher
 
